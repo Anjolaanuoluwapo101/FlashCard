@@ -1,0 +1,20 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class PPTX extends Model
+{
+    protected $table = 'pptxs';
+
+    protected $fillable = [
+        'unique_name',
+        'original_name',
+        'mime_type',
+        'size',
+        'hash',
+        'stored_text_file_path',
+        'position',
+    ];
+}
