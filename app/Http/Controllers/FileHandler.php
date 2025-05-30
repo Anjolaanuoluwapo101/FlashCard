@@ -255,14 +255,15 @@ class FileHandler extends Controller
     {
         $format = $request->input('format', 'objective'); // or 'theory'
         $hashID = $request->input('hash');
-        $startPosition = $request->input('start_position', 0);
+        $startPosition = $request->input('start_position', 0); //not in use
+        $chunkSize = $request->input('chunk_size'); // Accept chunk size from request
 
         $modelInstance = $this->fileModelFinder->findByHash($hashID);
         if (!$modelInstance) {
             return response()->json([ 'code' => 7, 'message' => 'File not found.'], 404);
         }
 
-        $record = $this->chunkQuestionGenerator->getOrGenerateQuestionsForNextChunk($modelInstance, $format,$startPosition);
+        $record = $this->chunkQuestionGenerator->getOrGenerateQuestionsForNextChunk($modelInstance, $format, $startPosition, $chunkSize);
 
         if ($record == null) {
             return response()->json([ 'code' => 5, 'message' => 'No More Chunks'],404);

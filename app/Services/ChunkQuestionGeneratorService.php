@@ -26,12 +26,13 @@ class ChunkQuestionGeneratorService
      * Reads the next chunk, generates questions, and stores the result with chunk positions.
      * @param Model $model The file model (PDF, PPTX, etc.)
      * @param string $format 'objective' or 'theory'
+     * @param int|null $chunkSize Optional chunk size to override the default
      * @return FileChunkQuestion|null
      */
-    public function generateQuestionsForNextChunk(Model $model, string $format = 'objective')
+    public function generateQuestionsForNextChunk(Model $model, string $format = 'objective', ?int $chunkSize = null)
     {
         $start = $model->position ?? 0;
-        $chunk = $this->chunkReader->readChunk($model);  //model->position is updated in this method
+        $chunk = $this->chunkReader->readChunk($model, $chunkSize);  // Pass chunk size
         if ($chunk === null) {
             return null; // End of file
         }
@@ -59,14 +60,15 @@ class ChunkQuestionGeneratorService
      * @param Model $model The file model (PDF, PPTX, etc.)
      * @param string $format 'objective' or 'theory'
      * @param int|null $startPosition Optional start position to override the model's position
+     * @param int|null $chunkSize Optional chunk size to override the default
      * @return FileChunkQuestion|null
      */
-    public function getOrGenerateQuestionsForNextChunk(Model $model, string $format = 'objective', $startPosition = null)
+    public function getOrGenerateQuestionsForNextChunk(Model $model, string $format = 'objective', $startPosition = null, ?int $chunkSize = null)
     {
         $start = $model->position ?? 0;
 
         //Get the next chunk of text from the file
-        $chunk = $this->chunkReader->readChunk($model);
+        $chunk = $this->chunkReader->readChunk($model, $chunkSize); // Pass chunk size
         $format = strtolower($format);
 
         if ($chunk === null) {
@@ -78,19 +80,19 @@ class ChunkQuestionGeneratorService
         }
         $stop = $start + strlen($chunk);
 
-        // Check if that particular chunk already exists in the database,that is,has it already been processed
+        // Check if any chunk already exists that fully contains the requested range
         $existing = FileChunkQuestion::where([
             ['file_id', '=', $model->id],
             ['file_type', '=', get_class($model)],
             ['file_hash', '=', $model->hash],
-            ['start_position', '=', $start],
-            ['stop_position', '=', $stop],
             ['format', '=', $format],
-        ])->first();
+        ])
+        ->where('start_position', '<=', $start)
+        ->where('stop_position', '>=', $stop)
+        ->first();
 
         // If it exists, return the existing record of the chunk
         if ($existing) {
-            // Check if FileChunkQuestion has theory or objective questions by using the Laravel relationship
             $hasObjective = $existing->objectiveQuestions()->exists();
             $hasTheory = $existing->theoryQuestions()->exists();
             if ($hasObjective || $hasTheory) {
