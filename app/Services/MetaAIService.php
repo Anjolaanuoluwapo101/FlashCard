@@ -62,8 +62,7 @@ class MetaAIService
         // $prompt = 'Hello Sir';
         $response = $this->client->prompt($prompt);
         $parsed = $this->parseTheoryQuestionsMessage($response->message);
-        // return $parsed;
-        return $response->message;
+        return $parsed;
     }
 
     /**

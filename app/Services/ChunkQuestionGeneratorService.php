@@ -6,6 +6,9 @@ use App\Services\TextFileChunkReader;
 use App\Services\MetaAIService;
 use App\Models\FileChunkQuestion;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Log;
+use App\Models\ObjectiveQuestion;
+use App\Models\TheoryQuestion;
 
 class ChunkQuestionGeneratorService
 {
@@ -61,7 +64,7 @@ class ChunkQuestionGeneratorService
     public function getOrGenerateQuestionsForNextChunk(Model $model, string $format = 'objective', $startPosition = null)
     {
         $start = $model->position ?? 0;
-        
+
         //Get the next chunk of text from the file
         $chunk = $this->chunkReader->readChunk($model);
         $format = strtolower($format);
@@ -87,7 +90,40 @@ class ChunkQuestionGeneratorService
 
         // If it exists, return the existing record of the chunk
         if ($existing) {
-            return $existing;
+            // Check if FileChunkQuestion has theory or objective questions by using the Laravel relationship
+            $hasObjective = $existing->objectiveQuestions()->exists();
+            $hasTheory = $existing->theoryQuestions()->exists();
+            if ($hasObjective || $hasTheory) {
+                return $existing;
+            }
+
+            // If no related questions, continue to generate new ones below
+            if ($format === 'objective') {
+                $questions = $this->metaAI->generateObjectiveQuestionsFromText($chunk);
+            } else {
+                $questions = $this->metaAI->generateTheoryQuestionsFromText($chunk);
+            }
+
+            // Save questions as related models
+            if ($format === 'objective') {
+                foreach ($questions as $q) {
+                    ObjectiveQuestion::create([
+                        'file_chunk_question_id' => $existing->id,
+                        'question' => $q['question'],
+                        'answer' => $q['answer'],
+                        'options' => $q['options'],
+                    ]);
+                }
+            } else {
+                foreach ($questions as $q) {
+                    TheoryQuestion::create([
+                        'file_chunk_question_id' => $existing->id,
+                        'question' => $q['question'],
+                        'answer' => $q['answer'],
+                    ]);
+                }
+            }
+            return $existing; // Return the existing record with updated questions
         }
 
         // Otherwise, generate and store as before
@@ -96,10 +132,18 @@ class ChunkQuestionGeneratorService
         } else {
             $questions = $this->metaAI->generateTheoryQuestionsFromText($chunk);
         }
-
+        //Log the Quesions
+        Log::info("Generated questions for chunk: ", [
+            'file_id' => $model->id,
+            'start_position' => $start,
+            'stop_position' => $stop,
+            'format' => $format,
+            'questions' => $questions,
+        ]);
+        // var_dump($questions);
         //Create an Instance of that Chunk
         $record = FileChunkQuestion::create([
-            'user_id' => auth()->id, 
+            'user_id' => request()->user()->id,
             'file_id' => $model->id,
             'file_type' => get_class($model),
             'file_hash' => $model->hash,
@@ -115,7 +159,7 @@ class ChunkQuestionGeneratorService
         // Save questions as related models
         if ($format === 'objective') {
             foreach ($questions as $q) {
-                \App\Models\ObjectiveQuestion::create([
+                ObjectiveQuestion::create([
                     'file_chunk_question_id' => $record->id,
                     'question' => $q['question'],
                     'answer' => $q['answer'],
@@ -124,7 +168,7 @@ class ChunkQuestionGeneratorService
             }
         } else {
             foreach ($questions as $q) {
-                \App\Models\TheoryQuestion::create([
+               TheoryQuestion::create([
                     'file_chunk_question_id' => $record->id,
                     'question' => $q['question'],
                     'answer' => $q['answer'],

@@ -58,7 +58,7 @@ export default function FileQuestions() {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
         },
-        credentials: 'same-origin', // Ensures cookies are sent for CSRF validation
+        credentials: 'include', // Use cookies for authentication
         body: JSON.stringify(form),
       });
       const data = await response.json();

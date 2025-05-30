@@ -1,4 +1,6 @@
 import { Head, useForm } from '@inertiajs/react';
+import React from 'react';
+import axios from 'axios';
 import { LoaderCircle } from 'lucide-react';
 import { FormEventHandler } from 'react';
 
@@ -22,23 +24,54 @@ interface LoginProps {
 }
 
 export default function Login({ status, canResetPassword }: LoginProps) {
-    const { data, setData, post, processing, errors, reset } = useForm<Required<LoginForm>>({
+    const { data, setData, processing, errors, setError, reset } = useForm<Required<LoginForm>>({
         email: '',
         password: '',
         remember: false,
     });
+    const [loading, setLoading] = React.useState(false);
 
-    const submit: FormEventHandler = (e) => {
+    const submit: FormEventHandler = async (e) => {
         e.preventDefault();
-        post(route('login'), {
-            onFinish: () => reset('password'),
-        });
+        setLoading(true);
+        setError({ email: '', password: '', remember: '' });
+        try {
+            // Get CSRF cookie for Sanctum
+            await axios.get('/sanctum/csrf-cookie', { withCredentials: true });
+            // Login request
+            await axios.post(
+                '/login',
+                {
+                    email: data.email,
+                    password: data.password,
+                },
+                { withCredentials: true }
+            );
+            // Optionally test authentication
+            await axios.get('/user', { withCredentials: true });
+            // Redirect or update UI
+            // window.location.href = '/dashboard';
+        } catch (error: any) {
+            if (error.response && error.response.data && error.response.data.errors) {
+                setError({
+                    email: error.response.data.errors.email || '',
+                    password: error.response.data.errors.password || '',
+                    remember: '',
+                });
+            } else if (error.response && error.response.data && error.response.data.message) {
+                setError({ email: error.response.data.message, password: '', remember: '' });
+            } else {
+                setError({ email: 'Login failed. Please try again.', password: '', remember: '' });
+            }
+        } finally {
+            setLoading(false);
+            reset('password');
+        }
     };
 
     return (
         <AuthLayout title="Log in to your account" description="Enter your email and password below to log in">
             <Head title="Log in" />
-
             <form className="flex flex-col gap-6" onSubmit={submit}>
                 <div className="grid gap-6">
                     <div className="grid gap-2">
@@ -56,7 +89,6 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                         />
                         <InputError message={errors.email} />
                     </div>
-
                     <div className="grid gap-2">
                         <div className="flex items-center">
                             <Label htmlFor="password">Password</Label>
@@ -78,7 +110,6 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                         />
                         <InputError message={errors.password} />
                     </div>
-
                     <div className="flex items-center space-x-3">
                         <Checkbox
                             id="remember"
@@ -89,13 +120,11 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                         />
                         <Label htmlFor="remember">Remember me</Label>
                     </div>
-
-                    <Button type="submit" className="mt-4 w-full" tabIndex={4} disabled={processing}>
-                        {processing && <LoaderCircle className="h-4 w-4 animate-spin" />}
+                    <Button type="submit" className="mt-4 w-full" tabIndex={4} disabled={processing || loading}>
+                        {(processing || loading) && <LoaderCircle className="h-4 w-4 animate-spin" />}
                         Log in
                     </Button>
                 </div>
-
                 <div className="text-muted-foreground text-center text-sm">
                     Don't have an account?{' '}
                     <TextLink href={route('register')} tabIndex={5}>
@@ -103,7 +132,6 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                     </TextLink>
                 </div>
             </form>
-
             {status && <div className="mb-4 text-center text-sm font-medium text-green-600">{status}</div>}
         </AuthLayout>
     );

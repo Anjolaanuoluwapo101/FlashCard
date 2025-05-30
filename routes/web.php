@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Illuminate\Http\Request;
 use App\Http\Controllers\FileHandler;
 use App\Services\ChatGPT;
 use App\Services\MetaAIService;
@@ -14,21 +15,37 @@ Route::get('/', function () {
 })->name('home');
 
 
+Route::middleware(['auth:sanctum', 'verified'])->group(function () {
+    //Get form to upload file
+    Route::get('/file/upload', function () {
+        return Inertia::render('FileUpload');
+    });
 
-Route::get('/file/upload', function () {
-    return Inertia::render('FileUpload');
+    // Handle file upload and processing
+    Route::post('/file/upload', [FileHandler::class, 'upload'])
+        ->name('file.upload');
+
+    //The form to ask questions about the file
+    Route::get('file/questions', function () {
+        return Inertia::render('FileQuestions');
+    });
+
+    //Get questions from the file
+    Route::post('/file/questions', [FileHandler::class, 'getQuestions'])
+        ->name('file.getQuestions');
+
+    //For caching answers to questions
+    Route::post('/draft/save', [QuestionDraftController::class, 'save']);
+    Route::get('/draft/load', [QuestionDraftController::class, 'load']);
+
+
+
+
+    // Route::get('/file/{hash}', [FileHandler::class, 'show'])
+    //     ->name('file.show');
+    
 });
-Route::post('/file/upload', [FileHandler::class, 'upload'])
-    ->name('file.upload');
 
-
-Route::get('file/questions', function () {
-    return Inertia::render('FileQuestions');
-});
-Route::get('/file/{hash}', [FileHandler::class, 'show'])
-    ->name('file.show');
-Route::post('/file/questions', [FileHandler::class, 'getQuestions'])
-    ->name('file.getQuestions');
 
 
 Route::get('/metaai', function () {
@@ -47,20 +64,18 @@ Route::get('/metaai', function () {
     echo $response;
 });
 
-// Draft save/load endpoints (no auth middleware for testing)
-Route::middleware(['auth'])->group(function () {
-    Route::post('/draft/save', [QuestionDraftController::class, 'save']);
-    Route::get('/draft/load', [QuestionDraftController::class, 'load']);
-});
 
-    
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', function () {
         return Inertia::render('dashboard');
     })->name('dashboard');
-
-   
 });
 
-require __DIR__.'/settings.php';
-require __DIR__.'/auth.php';
+
+Route::get('/user', function (Request $request) {
+    return $request->user();
+})->middleware('auth:sanctum');
+
+
+require __DIR__ . '/settings.php';
+require __DIR__ . '/auth.php';
