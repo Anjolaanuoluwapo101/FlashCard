@@ -3,10 +3,12 @@
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 use App\Http\Controllers\FileHandler;
+use App\Http\Controllers\QuizController;
 use App\Services\ChatGPT;
 use App\Services\MetaAIService;
 use Inertia\Inertia;
 use App\Http\Controllers\QuestionDraftController;
+
 
 ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
 
@@ -33,6 +35,12 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     //Get questions from the file
     Route::post('/file/questions', [FileHandler::class, 'getQuestions'])
         ->name('file.getQuestions');
+
+    // New routes for quiz workflow
+    Route::get('/file/list', [QuizController::class, 'listUserFiles'])->name('file.list');
+    Route::post('/file/generate-chunks', [QuizController::class, 'generateChunks'])->name('file.generateChunks');
+    Route::post('/quiz/create', [QuizController::class, 'createQuiz'])->name('quiz.create');
+    Route::post('/quiz/{linkId}/questions', [QuizController::class, 'getQuizQuestions'])->name('quiz.getQuestions');
 
     //For caching answers to questions
     Route::post('/draft/save', [QuestionDraftController::class, 'save']);

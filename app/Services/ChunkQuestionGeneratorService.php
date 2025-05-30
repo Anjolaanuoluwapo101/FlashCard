@@ -61,9 +61,10 @@ class ChunkQuestionGeneratorService
      * @param string $format 'objective' or 'theory'
      * @param int|null $startPosition Optional start position to override the model's position
      * @param int|null $chunkSize Optional chunk size to override the default
+     * @param bool $generateQuestions Whether to generate questions for the chunk instance created
      * @return FileChunkQuestion|null
      */
-    public function getOrGenerateQuestionsForNextChunk(Model $model, string $format = 'objective', $startPosition = null, ?int $chunkSize = null)
+    public function getOrGenerateQuestionsForNextChunk(Model $model, string $format = 'objective', $startPosition = null, ?int $chunkSize = null, bool $generateQuestions = true)
     {
         $start = $model->position ?? 0;
 
@@ -93,57 +94,62 @@ class ChunkQuestionGeneratorService
 
         // If it exists, return the existing record of the chunk
         if ($existing) {
-            $hasObjective = $existing->objectiveQuestions()->exists();
-            $hasTheory = $existing->theoryQuestions()->exists();
-            if ($hasObjective || $hasTheory) {
-                return $existing;
-            }
-
-            // If no related questions, continue to generate new ones below
-            if ($format === 'objective') {
-                $questions = $this->metaAI->generateObjectiveQuestionsFromText($chunk);
-            } else {
-                $questions = $this->metaAI->generateTheoryQuestionsFromText($chunk);
-            }
-
-            // Save questions as related models
-            if ($format === 'objective') {
-                foreach ($questions as $q) {
-                    ObjectiveQuestion::create([
-                        'file_chunk_question_id' => $existing->id,
-                        'question' => $q['question'],
-                        'answer' => $q['answer'],
-                        'options' => $q['options'],
-                    ]);
+            if ($generateQuestions) {
+                $hasObjective = $existing->objectiveQuestions()->exists();
+                $hasTheory = $existing->theoryQuestions()->exists();
+                if ($hasObjective || $hasTheory) {
+                    return $existing;
                 }
-            } else {
-                foreach ($questions as $q) {
-                    TheoryQuestion::create([
-                        'file_chunk_question_id' => $existing->id,
-                        'question' => $q['question'],
-                        'answer' => $q['answer'],
-                    ]);
+
+                if ($format === 'objective') {
+                    $questions = $this->metaAI->generateObjectiveQuestionsFromText($chunk);
+                } else {
+                    $questions = $this->metaAI->generateTheoryQuestionsFromText($chunk);
+                }
+
+                if ($format === 'objective') {
+                    foreach ($questions as $q) {
+                        ObjectiveQuestion::create([
+                            'file_chunk_question_id' => $existing->id,
+                            'question' => $q['question'],
+                            'answer' => $q['answer'],
+                            'options' => $q['options'],
+                        ]);
+                    }
+                } else {
+                    foreach ($questions as $q) {
+                        TheoryQuestion::create([
+                            'file_chunk_question_id' => $existing->id,
+                            'question' => $q['question'],
+                            'answer' => $q['answer'],
+                        ]);
+                    }
                 }
             }
-            return $existing; // Return the existing record with updated questions
+            return $existing;
         }
 
-        // Otherwise, generate and store as before
+        if (!$generateQuestions) {
+            $record = FileChunkQuestion::create([
+                'user_id' => request()->user()->id,
+                'file_id' => $model->id,
+                'file_type' => get_class($model),
+                'file_hash' => $model->hash,
+                'start_position' => $start,
+                'stop_position' => $stop,
+                'format' => $format,
+            ]);
+            return $record;
+        }
+
         if ($format === 'objective') {
             $questions = $this->metaAI->generateObjectiveQuestionsFromText($chunk);
         } else {
             $questions = $this->metaAI->generateTheoryQuestionsFromText($chunk);
         }
-        //Log the Quesions
-        Log::info("Generated questions for chunk: ", [
-            'file_id' => $model->id,
-            'start_position' => $start,
-            'stop_position' => $stop,
-            'format' => $format,
-            'questions' => $questions,
-        ]);
-        // var_dump($questions);
-        //Create an Instance of that Chunk
+
+      
+
         $record = FileChunkQuestion::create([
             'user_id' => request()->user()->id,
             'file_id' => $model->id,
@@ -158,7 +164,6 @@ class ChunkQuestionGeneratorService
             return "</>";
         }
 
-        // Save questions as related models
         if ($format === 'objective') {
             foreach ($questions as $q) {
                 ObjectiveQuestion::create([
