@@ -14,6 +14,6 @@ class TheoryQuestion extends Model
 
     public function fileChunkQuestion()
     {
-        return $this->belongsTo(FileChunkQuestion::class,'file_chunk_question_id', 'file_id');
+        return $this->belongsTo(FileChunkQuestion::class,'file_chunk_question_id', 'id');
     }
 }

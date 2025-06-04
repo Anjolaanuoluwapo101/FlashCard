@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e6f55cdeadf944c2122a00c8a3b16711",
+    "content-hash": "4ad354aad8e0620309b807072d437ac5",
     "packages": [
         {
             "name": "adaiasmagdiel/meta-ai-api",
-            "version": "v1.1.0",
+            "version": "dev-main",
             "source": {
                 "type": "git",
-                "url": "https://github.com/AdaiasMagdiel/meta-ai-api.git",
-                "reference": "9ba2a7c69a0bdd345498691c45eb40b60b1de010"
+                "url": "https://github.com/Anjolaanuoluwapo101/meta-ai-api.git",
+                "reference": "b481765dad535167d0615c0af3cbe3e1570a6960"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/AdaiasMagdiel/meta-ai-api/zipball/9ba2a7c69a0bdd345498691c45eb40b60b1de010",
-                "reference": "9ba2a7c69a0bdd345498691c45eb40b60b1de010",
+                "url": "https://api.github.com/repos/Anjolaanuoluwapo101/meta-ai-api/zipball/b481765dad535167d0615c0af3cbe3e1570a6960",
+                "reference": "b481765dad535167d0615c0af3cbe3e1570a6960",
                 "shasum": ""
             },
             "require": {
@@ -26,13 +26,13 @@
             "require-dev": {
                 "pestphp/pest": "^3.5"
             },
+            "default-branch": true,
             "type": "library",
             "autoload": {
                 "psr-4": {
                     "AdaiasMagdiel\\MetaAI\\": "app/"
                 }
             },
-            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "GPL-3.0-only"
             ],
@@ -44,10 +44,9 @@
             ],
             "description": "Llama 3 API 70B & 405B (MetaAI Reverse Engineered) in PHP, based on the work of [Strvm](https://github.com/Strvm/meta-ai-api/)",
             "support": {
-                "issues": "https://github.com/AdaiasMagdiel/meta-ai-api/issues",
-                "source": "https://github.com/AdaiasMagdiel/meta-ai-api/tree/v1.1.0"
+                "source": "https://github.com/Anjolaanuoluwapo101/meta-ai-api/tree/main"
             },
-            "time": "2024-11-18T04:35:44+00:00"
+            "time": "2025-06-03T11:07:39+00:00"
         },
         {
             "name": "bacon/bacon-qr-code",
@@ -9958,7 +9957,9 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "adaiasmagdiel/meta-ai-api": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {

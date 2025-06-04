@@ -17,4 +17,10 @@ class PPT extends Model
         'stored_text_file_path',
         'position',
     ];
+
+    public function fileChunkQuestions()
+    {
+        return $this->hasMany(\App\Models\FileChunkQuestion::class, 'file_id', 'id')
+            ->where('file_type', self::class);
+    }
 }

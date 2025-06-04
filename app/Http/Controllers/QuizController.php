@@ -10,6 +10,9 @@ use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Log;
+
+use function Pest\Laravel\json;
 
 class QuizController extends Controller
 {
@@ -25,14 +28,31 @@ class QuizController extends Controller
     {
         $user = $request->user();
 
-        // Assuming files are stored in models like PDF, PPTX, DOCX, etc.
-        // For simplicity, gather all FileChunkQuestions grouped by file info for the user
-        $files = FileChunkQuestion::where('user_id', $user->id)
-            ->select('file_id', 'file_type', 'file_hash')
-            ->distinct()
+        // Get all files uploaded by the user, with their associated FileChunkQuestions
+        $pdfs = \App\Models\PDF::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+        $ppts = \App\Models\PPT::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+        $pptxs = \App\Models\PPTX::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+        $docs = \App\Models\DOC::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+        $docxs = \App\Models\DOCX::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
             ->get();
 
-        return response()->json(['files' => $files]);
+
+        return response()->json([
+            'pdfs' => $pdfs,
+            'ppts' => $ppts,
+            'pptxs' => $pptxs,
+            'docs' => $docs,
+            'docxs' => $docxs,
+        ]);
     }
 
     // Generate all chunks for a selected file, preventing duplicates
@@ -77,7 +97,7 @@ class QuizController extends Controller
             // Generate chunk instance without generating questions except for the first chunk
             $generateQuestions = ($chunkIndex === 0);
 
-            $chunk = $this->chunkQuestionGenerator->getOrGenerateQuestionsForNextChunk($fileModel, $currentFormat, null, null, $generateQuestions);
+            $chunk = $this->chunkQuestionGenerator->findOrCreateChunkAndGenerateQuestions($fileModel, $currentFormat, null, 1000, $generateQuestions);
             if ($chunk === null) {
                 break; // No more chunks
             }
@@ -102,6 +122,8 @@ class QuizController extends Controller
             'passcode' => 'nullable|string',
             'question_format' => 'required|string|in:objective,theory,mixed',
             'time_limit' => 'nullable|integer|min:1', // in minutes
+            'start_time' => 'nullable|date_format:Y-m-d H:i:s',
+            'end_time' => 'nullable|date_format:Y-m-d H:i:s|after:start_time',
         ]);
 
         if ($validator->fails()) {
@@ -116,6 +138,10 @@ class QuizController extends Controller
         $now = Carbon::now();
         $endTime = $timeLimit ? $now->copy()->addMinutes($timeLimit) : null;
 
+        $startTime = $request->input('start_time',$now);
+        $endTime = $request->input('end_time', $endTime);
+
+
         $quiz = Quiz::create([
             'user_id' => $user->id,
             'chunk_ids' => $chunkIds,
@@ -123,7 +149,7 @@ class QuizController extends Controller
             'link_id' => Str::uuid()->toString(),
             'question_format' => $questionFormat,
             'time_limit' => $timeLimit,
-            'start_time' => $now,
+            'start_time' => $startTime,
             'end_time' => $endTime,
         ]);
 
@@ -135,7 +161,8 @@ class QuizController extends Controller
     {
         $user = $request->user();
 
-        $quiz = Quiz::where('link_id', $linkId)->first();
+        $quiz = Quiz::where('link_id', $linkId)->first(); //you can use the find static method too.
+
         if (!$quiz) {
             return response()->json(['message' => 'Quiz not found'], 404);
         }
@@ -163,17 +190,20 @@ class QuizController extends Controller
         }
 
         // Get current chunk index from request or default to 0
-        $currentIndex = (int) $request->input('chunk_index', 0);
+        $currentIndex = (int) $request->input('chunk_index', 0); 
         if ($currentIndex >= count($chunkIds)) {
             return response()->json(['message' => 'No more chunks'], 404);
+            //show a submit button here instead(at the frontend since they have reached the end of the quiz)
         }
 
         // Get the chunk ID to serve
         $currentChunkId = $chunkIds[$currentIndex];
         $currentChunk = FileChunkQuestion::find($currentChunkId);
+        
         if (!$currentChunk) {
             return response()->json(['message' => 'Chunk not found'], 404);
         }
+
 
         // Determine question format for this chunk (support mixed)
         $format = $quiz->question_format;
@@ -181,39 +211,22 @@ class QuizController extends Controller
             $format = ($currentIndex % 2 === 0) ? 'objective' : 'theory';
         }
 
-        // Check if questions exist for this chunk, if not generate them (feed-forward)
-        $hasObjective = $currentChunk->objectiveQuestions()->exists();
-        $hasTheory = $currentChunk->theoryQuestions()->exists();
-
-        if (!$hasObjective && !$hasTheory) {
-            // Generate questions for this chunk
-            $fileModel = app($currentChunk->file_type)::find($currentChunk->file_id);
-            if ($fileModel) {
-                $this->chunkQuestionGenerator->getOrGenerateQuestionsForNextChunk($fileModel, $format, $currentChunk->start_position);
-            }
-        }
+        // Generate questions for this chunk if needed (using the new method)
+        $currentChunk = $this->chunkQuestionGenerator->generateQuestionsForChunkRecord($currentChunk, $format, true);
 
         // Also trigger generation for next chunk asynchronously (if exists and no questions)
+        //This should be moved to a queue,to prevent slowing down the response time
         $nextIndex = $currentIndex + 1;
         if ($nextIndex < count($chunkIds)) {
             $nextChunkId = $chunkIds[$nextIndex];
             $nextChunk = FileChunkQuestion::find($nextChunkId);
             if ($nextChunk) {
-                $hasObjectiveNext = $nextChunk->objectiveQuestions()->exists();
-                $hasTheoryNext = $nextChunk->theoryQuestions()->exists();
-                if (!$hasObjectiveNext && !$hasTheoryNext) {
-                    $fileModelNext = app($nextChunk->file_type)::find($nextChunk->file_id);
-                    if ($fileModelNext) {
-                        // Fire and forget, no need to wait
-                        $this->chunkQuestionGenerator->getOrGenerateQuestionsForNextChunk($fileModelNext, $format, $nextChunk->start_position);
-                    }
-                }
+                $this->chunkQuestionGenerator->generateQuestionsForChunkRecord($nextChunk, $format, true);
             }
         }
 
         // Prepare questions to return
         $questions = ($format === 'objective') ? $currentChunk->objectiveQuestions : $currentChunk->theoryQuestions;
-
         return response()->json([
             'chunk_index' => $currentIndex,
             'total_chunks' => count($chunkIds),
@@ -226,5 +239,18 @@ class QuizController extends Controller
             ],
             'chunk_ids' => $chunkIds,
         ]);
+    }
+
+    //Get all Quizzes created by the user
+    public function getUserQuizzes(Request $request)
+    {
+        $user = $request->user();
+
+        // Get all quizzes created by the user
+        $quizzes = Quiz::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+
+        return response()->json(['quizzes' => $quizzes]);
     }
 }

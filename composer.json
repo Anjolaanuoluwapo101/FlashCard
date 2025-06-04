@@ -8,9 +8,15 @@
         "framework"
     ],
     "license": "MIT",
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "https://github.com/Anjolaanuoluwapo101/meta-ai-api"
+        }
+    ],
     "require": {
         "php": "^8.2",
-        "adaiasmagdiel/meta-ai-api": "^1.1",
+        "adaiasmagdiel/meta-ai-api": "dev-main",
         "inertiajs/inertia-laravel": "^2.0",
         "laravel/framework": "^12.0",
         "laravel/jetstream": "^5.3",

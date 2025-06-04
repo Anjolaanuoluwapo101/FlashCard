@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use App\Services\TextFileChunkReader;
 use App\Services\ChunkQuestionGeneratorService;
-use App\Factories\FileModelFactory;
+use App\Factories\FileModelFactorpdy;
 use App\Models\FileChunkQuestion;
 use Pest\Mutate\Support\FileFinder;
 
@@ -59,6 +59,7 @@ class FileHandler extends Controller
 
     public function upload(FileUploadRequest $request): JsonResponse
     {
+        $user = $request->user();
         // Confirm if files were uploaded
         $files = $request->allFiles()['files'];
 
@@ -158,6 +159,7 @@ class FileHandler extends Controller
                         $textFilePath = 'processed_texts/' . $uniqueName;
                         Storage::disk('local')->put($textFilePath, $text);
                         PDF::create([
+                            'user_id' => $user->id,
                             'unique_name' => $uniqueName,
                             'original_name' => $file->getClientOriginalName(),
                             'mime_type' => $file->getMimeType(),
@@ -170,7 +172,7 @@ class FileHandler extends Controller
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
-                        ];
+                        ]; 
                         Storage::disk('local')->delete($tempPath);
                         break;
                     case 'pptx':
@@ -179,6 +181,7 @@ class FileHandler extends Controller
                         $textFilePath = 'processed_texts/' . $uniqueName;
                         Storage::disk('local')->put($textFilePath, $text);
                         PPTX::create([
+                            'user_id' => $user->id,
                             'unique_name' => $uniqueName,
                             'original_name' => $file->getClientOriginalName(),
                             'mime_type' => $file->getMimeType(),
@@ -191,21 +194,21 @@ class FileHandler extends Controller
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
-                        ];
+                        ]; 
                         Storage::disk('local')->delete($tempPath);
                         break;
                     case 'ppt':
                         $results[] = [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'PPT file processing not implemented yet.',
-                        ];
+                        ]; 
                         Storage::delete($tempPath);
                         break;
                     case 'doc':
                         $results[] = [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'DOC file processing not implemented yet.',
-                        ];
+                        ]; 
                         Storage::delete($tempPath);
                         break;
                     case 'docx':
@@ -214,6 +217,7 @@ class FileHandler extends Controller
                         $textFilePath = 'processed_texts/' . $uniqueName;
                         Storage::disk('local')->put($textFilePath, $text);
                         DOCX::create([
+                            'user_id' => $user->id,
                             'unique_name' => $uniqueName,
                             'original_name' => $file->getClientOriginalName(),
                             'mime_type' => $file->getMimeType(),
@@ -226,14 +230,14 @@ class FileHandler extends Controller
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
-                        ];
+                        ]; 
                         Storage::disk('local')->delete($tempPath);
                         break;
                     default:
                         $results[] = [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File type processing not implemented yet.',
-                        ];
+                        ]; 
                         Storage::delete($tempPath);
                         break;
                 }
@@ -256,14 +260,14 @@ class FileHandler extends Controller
         $format = $request->input('format', 'objective'); // or 'theory'
         $hashID = $request->input('hash');
         $startPosition = $request->input('start_position', 0); //not in use
-        $chunkSize = $request->input('chunk_size'); // Accept chunk size from request
+        $chunkSize = $request->input('chunk_size',500); // Accept chunk size from request
 
         $modelInstance = $this->fileModelFinder->findByHash($hashID);
         if (!$modelInstance) {
             return response()->json([ 'code' => 7, 'message' => 'File not found.'], 404);
         }
 
-        $record = $this->chunkQuestionGenerator->getOrGenerateQuestionsForNextChunk($modelInstance, $format, $startPosition, $chunkSize);
+        $record = $this->chunkQuestionGenerator->findOrCreateChunkAndGenerateQuestions($modelInstance, $format, $startPosition, $chunkSize);
 
         if ($record == null) {
             return response()->json([ 'code' => 5, 'message' => 'No More Chunks'],404);
