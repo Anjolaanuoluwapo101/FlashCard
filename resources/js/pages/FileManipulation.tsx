@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import QuizCreation from '@/components/quiz/quizcreation';
 import QuizAttempt from '@/pages/QuizAttempt';
+import QuizzesList from '@/components/quiz/quizzeslist';
 
 interface File {
   id: number;
@@ -28,7 +29,7 @@ export default function FileListAndChunkGeneration() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [selectedChunks, setSelectedChunks] = useState<number[]>([]);
-  const [format, setFormat] = useState<'objective' | 'theory' | 'mixed'>('objective');
+  // const [format, setFormat] = useState<'objective' | 'theory' | 'mixed'>('objective');
   const [loadingChunks, setLoadingChunks] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -74,7 +75,7 @@ export default function FileListAndChunkGeneration() {
       body: JSON.stringify({
         file_id: selectedFile.id,
         file_type: selectedFile.file_type,
-        format,
+        // format,
       }),
     })
       .then(res => res.json())
@@ -114,7 +115,7 @@ export default function FileListAndChunkGeneration() {
                 setChunks(file.fileChunkQuestions || []);
                 setSelectedChunks([]);
               }}>
-              {file.file_type} - ID: {file.id} - Hash: {file.file_hash} {file.original_name && `- ${file.original_name}`}
+              {file.file_type} {file.original_name && `- ${file.original_name}`}
             </li>
           ))}
         </ul>
@@ -124,7 +125,7 @@ export default function FileListAndChunkGeneration() {
       {selectedFile && (
         <div className="mt-4">
           <h3 className="text-md font-semibold mb-2">Generate Chunks for Selected File</h3>
-          <div className="mb-2">
+          {/* <div className="mb-2">
             <Label htmlFor="format">Question Format</Label>
             <br></br>
             <select id="format" value={format} onChange={e => setFormat(e.target.value as any)} className="border rounded px-2 py-1">
@@ -132,7 +133,7 @@ export default function FileListAndChunkGeneration() {
               <option value="theory">Theory</option>
               <option value="mixed">Mixed</option>
             </select>
-          </div>
+          </div> */}
           <Button onClick={generateChunks} disabled={loadingChunks}>
             {loadingChunks ? 'Generating...' : 'Generate Chunks'}
           </Button>
@@ -155,7 +156,7 @@ export default function FileListAndChunkGeneration() {
                   }}
                 />
                 <label htmlFor={`chunk-${chunk.id}`} className="ml-2">
-                  Chunk {chunk.id} ({chunk.format}) - Positions: {chunk.start_position} to {chunk.stop_position}
+                  Chunk {chunk.id} - Positions: {chunk.start_position} to {chunk.stop_position}
                 </label>
               </li>
             ))}
@@ -173,10 +174,8 @@ export default function FileListAndChunkGeneration() {
         </div>
       )}
 
-      {/* Quiz Attempt Component */}
-      
-
-      {}
+      {/* Shows the Quizzes that have been created... */}
+      <QuizzesList/>
     </AuthLayout>
   );
 }

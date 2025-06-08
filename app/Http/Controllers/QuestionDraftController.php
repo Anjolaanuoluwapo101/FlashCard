@@ -21,12 +21,12 @@ class QuestionDraftController extends Controller
         $user = Auth::user();
         
         $validated = $request->validate([
-            'file_chunk_question_id' => 'required|integer|exists:file_chunk_questions,id',
+            'quiz_id' => 'required|integer|exists:quizzes,id',
             'objectiveAnswers' => 'array',
             'theoryAnswers' => 'array',
         ]);
         $draft = $this->draftService->saveDraft(
-            $validated['file_chunk_question_id'],
+            $validated['quiz_id'],
             $validated['objectiveAnswers'] ?? [],
             $validated['theoryAnswers'] ?? [],
             $user->id
@@ -34,21 +34,21 @@ class QuestionDraftController extends Controller
         return response()->json(['success' => true, 'draft_id' => $draft->id]);
     }
 
-    // GET /draft/load?file_chunk_question_id=...
+    // GET /draft/load?quiz_id=...
     public function load(Request $request)
     {
         $user = Auth::user();
 
         //quick validation to ensure the request has the required parameter
-        if (!$request->has('file_chunk_question_id')) {
-            return response()->json(['success' => false, 'message' => 'file_chunk_question_id is required'], 400);
+        if (!$request->has('quiz_id')) {
+            return response()->json(['success' => false, 'message' => 'quiz_id is required'], 400);
         }
         $request->validate([
-            'file_chunk_question_id' => 'required|integer|exists:file_chunk_questions,id',
+            'quiz_id' => 'required|integer|exists:quizzes,id',
         ]);
         
         // Load the draft for the user and file chunk question
-        $draft = $this->draftService->loadDraft($request->file_chunk_question_id, $user->id);
+        $draft = $this->draftService->loadDraft($request->quiz_id, $user->id);
         if ($draft) {
             return response()->json([
                 'success' => true,

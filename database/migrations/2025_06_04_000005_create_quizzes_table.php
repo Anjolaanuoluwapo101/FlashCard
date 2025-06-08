@@ -12,9 +12,10 @@ class CreateQuizzesTable extends Migration
             $table->id();
             $table->foreignId('user_id')->constrained()->onDelete('cascade');
             $table->json('chunk_ids');
+            $table->string('title');
+            $table->text('description')->nullable();
             $table->string('passcode')->nullable();
             $table->string('link_id')->unique();
-            $table->enum('question_format', ['objective', 'theory', 'mixed'])->default('objective');
             $table->integer('time_limit')->nullable()->comment('Time limit in minutes');
             $table->timestamp('start_time')->nullable();
             $table->timestamp('end_time')->nullable();

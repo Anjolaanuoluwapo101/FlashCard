@@ -33,19 +33,43 @@ interface QuizAttemptProps {
 }
 
 export default function QuizAttempt({ linkId, passcode }: QuizAttemptProps) {
-  const [chunkIndex, setChunkIndex] = useState(0);
-  const [totalChunks, setTotalChunks] = useState(0);
+  const [page, setPage] = useState(1);
+  const [perPage] = useState(5); // default 1 question per page
+  const [totalQuestions, setTotalQuestions] = useState(0);
+  const [hasNextPage, setHasNextPage] = useState(false);
+  const [hasPrevPage, setHasPrevPage] = useState(false);
+  const [totalPages, setTotalPages] = useState(0);
   const [chunk, setChunk] = useState<Chunk | null>(null);
-  const [chunkIds, setChunkIds] = useState<number[]>([]);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [inputPasscode, setInputPasscode] = useState(passcode || '');
+  const [attempted, setAttempted] = useState(0);
+  //quizData stores all the data related to the quiz attempt, such as user progress, scores, etc.
+  // Expected format 
+  // id	3
+  // title	"Test Quiz"
+  // description	"A quiz created by Admin"
+  // link_id	"e728b32b-375b-4f93-b7cc-fc43bd845e35"
+  // question_format	"theory"
+  // time_limit	10000
+  // start_time	"2025-06-04 08:22:48"
+  // end_time	"2025-06-11 07:02:48"
+  const [quizData, setQuizData] = useState<{
+    id: number;
+    title: string;
+    description: string;
+    link_id: string;
+    question_format: string;
+    time_limit: number;
+    start_time: string;
+    end_time: string;
+  } | false>(false);
 
-  const fetchChunkQuestions = async (index: number) => {
+  const fetchPageQuestions = async (pageNum: number) => {
     setLoading(true);
     setMessage('');
     try {
-      const response = await fetch(`/quiz/${linkId}/questions`, {
+      const response = await fetch(`/quiz/questions/${linkId}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -54,17 +78,21 @@ export default function QuizAttempt({ linkId, passcode }: QuizAttemptProps) {
         },
         credentials: 'include',
         body: JSON.stringify({
-          chunk_index: index,
+          page: pageNum,
+          per_page: perPage,
           passcode: inputPasscode,
         }),
       });
       const data = await response.json();
       if (response.ok) {
-        console.log('Fetched chunk:', data);
         setChunk(data.chunk);
-        setChunkIds(data.chunk_ids);
-        setTotalChunks(data.total_chunks);
-        setChunkIndex(data.chunk_index);
+        setTotalQuestions(data.total_questions);
+        setHasNextPage(data.has_next_page);
+        setHasPrevPage(data.has_prev_page);
+        setPage(data.page);
+        setTotalPages(data.total_pages);
+        setAttempted(data.progress.attempted_questions || 0);
+        setQuizData(data.quiz);
       } else {
         setMessage(data.message || 'Failed to load questions.');
       }
@@ -75,35 +103,35 @@ export default function QuizAttempt({ linkId, passcode }: QuizAttemptProps) {
   };
 
   useEffect(() => {
-    fetchChunkQuestions(chunkIndex);
+    fetchPageQuestions(page);
+    // eslint-disable-next-line
   }, []);
 
-  const nextChunk = () => {
-    if (chunkIndex + 1 < totalChunks) {
-      fetchChunkQuestions(chunkIndex + 1);
+  const nextPage = () => {
+    if (hasNextPage) {
+      fetchPageQuestions(page + 1);
     }
   };
 
-  const prevChunk = () => {
-    if (chunkIndex > 0) {
-      fetchChunkQuestions(chunkIndex - 1);
+  const prevPage = () => {
+    if (hasPrevPage) {
+      fetchPageQuestions(page - 1);
     }
   };
 
   return (
-    <AuthLayout title="Quiz Attempt" description="Attempt quiz questions chunk by chunk">
+    <AuthLayout title="Quiz Attempt" description="Attempt quiz questions one by one">
       <Head title="Quiz Attempt" />
       <div className="max-w-3xl mx-auto space-y-4">
         {message && <p className="text-red-600">{message}</p>}
         {chunk && (
           <>
-            <h2 className="text-lg font-semibold">Chunk {chunkIndex + 1} of {totalChunks}</h2>
+            <h2 className="text-lg font-semibold">Page {page} of {totalPages}</h2>
             {chunk.format === 'objective' ? (
-              <Questions ObjectiveQuestions={chunk.questions as ObjectiveQuestion[]} chunkIndex={chunkIndex} totalChunks={totalChunks} fetchChunkQuestions={fetchChunkQuestions}/>
+              <Questions ObjectiveQuestions={chunk.questions as ObjectiveQuestion[]} page={page} totalQuestions={totalQuestions} hasNextPage={hasNextPage} hasPrevPage={hasPrevPage} fetchPageQuestions={fetchPageQuestions} quizData={quizData} loading={loading} />
             ) : (
-              <Questions TheoryQuestions={chunk.questions as TheoryQuestion[]} chunkIndex={chunkIndex} totalChunks={totalChunks} fetchChunkQuestions={fetchChunkQuestions}/>
+              <Questions TheoryQuestions={chunk.questions as TheoryQuestion[]} page={page} totalQuestions={totalQuestions} hasNextPage={hasNextPage} hasPrevPage={hasPrevPage} fetchPageQuestions={fetchPageQuestions} quizData={quizData} loading={loading} />
             )}
-            
           </>
         )}
       </div>

@@ -18,9 +18,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use App\Services\TextFileChunkReader;
 use App\Services\ChunkQuestionGeneratorService;
-use App\Factories\FileModelFactorpdy;
-use App\Models\FileChunkQuestion;
-use Pest\Mutate\Support\FileFinder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 class FileHandler extends Controller
 {
@@ -254,13 +253,13 @@ class FileHandler extends Controller
     }
 
 
-
+    //Currently not in use.
     public function getQuestions(FileRequest $request)
     {
         $format = $request->input('format', 'objective'); // or 'theory'
         $hashID = $request->input('hash');
         $startPosition = $request->input('start_position', 0); //not in use
-        $chunkSize = $request->input('chunk_size',500); // Accept chunk size from request
+        $chunkSize = 1000; // fixed at 1000.
 
         $modelInstance = $this->fileModelFinder->findByHash($hashID);
         if (!$modelInstance) {
@@ -285,5 +284,90 @@ class FileHandler extends Controller
                 'format' => $record->format,
             ]
         ],200);
+    }
+
+    
+    // List all uploaded files by the authenticated user
+    public function listUserFiles(Request $request)
+    {
+        $user = $request->user();
+
+        // Get all files uploaded by the user, with their associated FileChunkQuestions
+        //Find a more efficient way to do this, maybe using a single query with eager loading
+        // or using a custom query to fetch all file types in one go.
+        $pdfs = \App\Models\PDF::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+        $ppts = \App\Models\PPT::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+        $pptxs = \App\Models\PPTX::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+        $docs = \App\Models\DOC::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+        $docxs = \App\Models\DOCX::where('user_id', $user->id)
+            ->with('fileChunkQuestions')
+            ->get();
+
+
+        return response()->json([
+            'pdfs' => $pdfs,
+            'ppts' => $ppts,
+            'pptxs' => $pptxs,
+            'docs' => $docs,
+            'docxs' => $docxs,
+        ]);
+    }
+
+    // Generate all chunks for a selected file, preventing duplicates
+    public function generateChunks(Request $request)
+    {
+        $user = $request->user();
+
+        $validator = Validator::make($request->all(), [
+            'file_id' => 'required|integer',
+            'file_type' => 'required|string',
+            // 'format' => 'required|string|in:objective,theory,mixed',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $fileId = $request->input('file_id');
+        $fileType = $request->input('file_type');
+
+        // Find the file model instance
+        $fileModel = app($fileType)::find($fileId);
+        if (!$fileModel) {
+            return response()->json(['message' => 'File not found'], 404);
+        }
+
+        // Reset position to 0 to start chunking from beginning
+        $fileModel->position = 0;
+        $fileModel->save();
+
+        $chunks = [];
+        $chunkIndex = 0;
+
+        while (true) {
+            // Only create chunk records, do not generate questions or assign format
+            $chunk = $this->chunkQuestionGenerator->findOrCreateChunk($fileModel, null, 1000);
+            if ($chunk === null) {
+                break; // No more chunks
+            }
+            if ($chunk === '</>') {
+                return response()->json(['message' => 'Error generating chunk questions'], 500);
+            }
+            $chunks[] = $chunk;
+            $chunkIndex++;
+            // Move fileModel position forward for next chunk
+            $fileModel->position = $chunk->stop_position;
+            $fileModel->save();
+        }
+
+        return response()->json(['chunks' => $chunks]);
     }
 }

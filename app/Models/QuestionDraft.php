@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class QuestionDraft extends Model
 {
     protected $fillable = [
-        'file_chunk_question_id',
+        'quiz_id', // now using quiz_id
         'user_id',
         'objective_answers', // JSON: { question_id: answer }
         'theory_answers',    // JSON: { question_id: answer }
@@ -18,9 +18,9 @@ class QuestionDraft extends Model
         'theory_answers' => 'array',
     ];
 
-    public function chunk()
+    public function quiz()
     {
-        return $this->belongsTo(\App\Models\FileChunkQuestion::class, 'file_chunk_question_id');
+        return $this->belongsTo(\App\Models\Quiz::class, 'quiz_id');
     }
 
     public function user()

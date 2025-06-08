@@ -16,7 +16,6 @@ class FileChunkQuestion extends Model
         'start_position',
         'stop_position',
         // 'questions', // JSON
-        'format', // 'objective' or 'theory'
     ];
 
     protected $casts = [

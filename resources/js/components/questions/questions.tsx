@@ -16,14 +16,22 @@ interface TheoryQuestion {
     answer: string;
 }
 
+type QuizData = {
+    id: number;
+    title: string;
+    description: string;
+    link_id: string;
+    question_format: string;
+    time_limit: number | null;
+    start_time: string;
+    end_time: string;
+} | false; // if false, it means the quiz data is not available yet
 
 
-export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [], loading = false, chunkIndex = 0, totalChunks = 0, fetchChunkQuestions }: { ObjectiveQuestions?: ObjectiveQuestion[], TheoryQuestions?: TheoryQuestion[], loading?: boolean, chunkIndex?: number, totalChunks?: number,  fetchChunkQuestions: (index: number) => void  }) {
 
+export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [], loading = false, page = 1, totalQuestions = 0, hasNextPage = false, hasPrevPage = false, fetchPageQuestions , quizData = false }: { ObjectiveQuestions?: ObjectiveQuestion[], TheoryQuestions?: TheoryQuestion[], loading?: boolean, page?: number, totalQuestions?: number, hasNextPage?: boolean, hasPrevPage?: boolean, fetchPageQuestions: (page: number) => void , quizData?: QuizData }) {
     //obtain the file_chunk_id from just one of the question(all questions in the same file chunk will have the same file_chunk_id)
     const fileChunkId = ObjectiveQuestions.length > 0 ? ObjectiveQuestions[0].file_chunk_question_id : (TheoryQuestions.length > 0 ? TheoryQuestions[0].file_chunk_question_id : null);
-    const itObjectiveQuestions = ObjectiveQuestions.length > 0 ? true : false; //if there are no objective questions, then it is a theory question
-    const itTheoryQuestions = TheoryQuestions.length > 0 ? true : false; //if there are no theory questions, then it is an objective question
     if (fileChunkId == null) {
         return <div className="text-red-500">No questions available. </div>;
     }
@@ -68,15 +76,10 @@ export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [
     };
 
 
-    // Load draft answers on mount (or when fileChunkId changes)
-    useEffect(() => {
-        //check if questions has  been received
-        if (ObjectiveQuestions.length === 0 && TheoryQuestions.length === 0) {
-            return;
-        }
-        // If no fileChunkId, do not fetch draft
-        if (!fileChunkId) return;
-        fetch(`/draft/load?file_chunk_question_id=${fileChunkId}`, {
+    // Helper to load draft answers for a quiz
+    const loadDraftAnswers = (quizId: number | null) => {
+        if (!quizId) return;
+        fetch(`/draft/load?quiz_id=${quizId}`, {
             method: 'GET',
             headers: {
                 'Accept': 'application/json',
@@ -92,50 +95,62 @@ export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [
 
                 }
             });
-    }, [fileChunkId]);
+    };
 
-    // Auto-save draft on answer change (debounced)
+    // Load draft answers on mount (or when quizId changes)
     useEffect(() => {
         //check if questions has  been received
         if (ObjectiveQuestions.length === 0 && TheoryQuestions.length === 0) {
             return;
         }
-        if (!fileChunkId) return;
-        const timeout = setTimeout(() => {
-            fetch('/draft/save', {
-                method: 'POST',
-                headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                },
-                credentials: 'include',
-                body: JSON.stringify({
-                    file_chunk_question_id: fileChunkId,
-                    objectiveAnswers,
-                    theoryAnswers,
-                }),
-            })
-                .then(res => res.json())
-                .then(data => {
-                    if (data.success) setMessage('Draft saved.');
-                });
-        }, 800); // 800ms debounce
-        return () => clearTimeout(timeout);
-    }, [objectiveAnswers, theoryAnswers, fileChunkId]);
+        loadDraftAnswers(quizData ? quizData.id : null);
+    }, [fileChunkId]);
 
-    const nextChunk = () => {
-        if (chunkIndex + 1 < totalChunks) {
-            fetchChunkQuestions(chunkIndex + 1);
+    // Auto-save draft on answer change (debounced)
+    // useEffect(() => {
+    //     //check if questions has  been received
+    //     if (ObjectiveQuestions.length === 0 && TheoryQuestions.length === 0) {
+    //         return;
+    //     }
+    //     if (!fileChunkId) return;
+    //     return saveAnswers();
+    // }, [fileChunkId]);
+
+    const saveAnswers = () => {
+        if(quizData === false) {
+            setMessage('Quiz data not available for saving draft.');
+            return;
+        }
+        fetch('/draft/save', {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({
+                quiz_id: quizData ? quizData.id : null,
+                objectiveAnswers,
+                theoryAnswers,
+            }),
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) setMessage('Draft saved.');
+            });
+    }
+
+    const nextPage = () => {
+        if (hasNextPage) {
+            fetchPageQuestions(page + 1);
         }
     };
-
-    const prevChunk = () => {
-        if (chunkIndex > 0) {
-            fetchChunkQuestions(chunkIndex - 1);
+    const prevPage = () => {
+        if (hasPrevPage) {
+            fetchPageQuestions(page - 1);
         }
     };
-
     return (
         <form className="space-y-4" onSubmit={handleSubmit}>
             {/* Display the right header */}
@@ -155,7 +170,11 @@ export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [
                                     ...objectiveAnswers,
                                     [q.id]: option
                                 });
-                            }} value={option} id={`objective-${q.id}-${i}`}
+                            }}
+                                onBlur={() => {
+                                    saveAnswers();
+                                }}
+                                value={option} id={`objective-${q.id}-${i}`}
                                 checked={objectiveAnswers[q.id] === option ? true : false}
                             />
                             <label htmlFor={`objective-${q.id}-${i}`} className="ml-2">{option}</label>
@@ -194,6 +213,10 @@ export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [
                                 [q.id]: e.target.value
                             });
                         }}
+                        //focus out
+                        onBlur={() => {
+                            saveAnswers();
+                        }}
                     />
                     <Button
                         type="button"
@@ -217,16 +240,15 @@ export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [
             </Button> */}
 
             <div className="flex justify-between mt-4">
-                <Button onClick={prevChunk} disabled={chunkIndex === 0 || loading}>
+                <Button type="button" onClick={prevPage} disabled={!hasPrevPage || loading}>
                     Previous
                 </Button>
-                {/* Example: Render a Finish button if on the last chunk */}
-                {(chunkIndex + 1 > 0 && chunkIndex + 1 < totalChunks) && (
-                    <Button onClick={nextChunk} disabled={loading}>
+                {hasNextPage && (
+                    <Button type="button" onClick={nextPage} disabled={loading}>
                         Next
                     </Button>
                 )}
-                {(chunkIndex + 1 === totalChunks) && (
+                {!hasNextPage && (
                     <Button disabled={loading} onClick={() => alert('Quiz completed!')}>Finish</Button>
                 )}
             </div>
