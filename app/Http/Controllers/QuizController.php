@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\Log;
+use App\Models\ObjectiveQuestion;
+use App\Models\TheoryQuestion;
+use App\Models\QuestionDraft;
 
 use function Pest\Laravel\json;
 
@@ -72,19 +75,32 @@ class QuizController extends Controller
         ]);
 
         // Generate questions for the first chunk only, based on the selected format
+        //Dispatch to a job if needed for performance
         if (!empty($chunkIds)) {
             $firstChunkId = $chunkIds[0];
             $firstChunk = FileChunkQuestion::find($firstChunkId);
             if ($firstChunk) {
                 $format = $questionFormat === 'mixed' ? 'objective' : $questionFormat;
-                $this->chunkQuestionGenerator->generateQuestionsForChunkRecord($firstChunk, $format, true, $quiz->id);
+                $response = $this->chunkQuestionGenerator->generateQuestionsForChunkRecord($firstChunk, $format, true, $quiz->id);
+                if(!$response){
+                    return response()->json(['message' => 'Failed to generate questions'], 500);
+                }
             }
         }
 
         return response()->json(['quiz' => $quiz]);
     }
 
-    // Serve quiz questions by paginating all questions tied to the quiz (by quiz_id), not by chunk
+
+    /**
+     * Returns a paginated list of questions for a quiz.
+     *
+     * @param Request $request
+     * @param string $linkId
+     * @return \Illuminate\Http\JsonResponse
+     *
+     * @throws \Illuminate\Auth\Access\AuthorizationException
+     */
     public function getQuizQuestions(Request $request, $linkId)
     {
         $user = $request->user();
@@ -112,36 +128,49 @@ class QuizController extends Controller
         if (empty($chunkIds)) {
             return response()->json(['message' => 'No chunks in quiz'], 404);
         }
-        // Get all questions for this quiz (by quiz_id)
-        $objectiveQuestions = \App\Models\ObjectiveQuestion::where('quiz_id', $quiz->id)->orderBy('id')->get();
-        $theoryQuestions = \App\Models\TheoryQuestion::where('quiz_id', $quiz->id)->orderBy('id')->get();
-        // Merge and sort by id for mixed
-        $allQuestions = collect();
-        if ($format === 'objective') {
-            $allQuestions = $objectiveQuestions;
-        } elseif ($format === 'theory') {
-            $allQuestions = $theoryQuestions;
-        } else { // mixed
-            $allQuestions = $objectiveQuestions->concat($theoryQuestions)->sortBy('id')->values();
-        }
-        $totalQuestions = $allQuestions->count();
-        // Pagination
+    
         $page = max(1, (int) $request->input('page', 1));
-        $perPage = (int) $request->input('per_page', 5); // default 1 question per page
+        $perPage = (int) $request->input('per_page', 5); // default 5 questions per page
         $offset = ($page - 1) * $perPage;
-        $questionsPage = $allQuestions->slice($offset, $perPage)->values();
+    
+        if ($format === 'objective') {
+            $query = ObjectiveQuestion::where('quiz_id', $quiz->id)->orderBy('id');
+            $totalQuestions = $query->count();
+            $questionsPage = $query->skip($offset)->take($perPage)->get();
+        } elseif ($format === 'theory') {
+            $query = TheoryQuestion::where('quiz_id', $quiz->id)->orderBy('id');
+            $totalQuestions = $query->count();
+            $questionsPage = $query->skip($offset)->take($perPage)->get();
+        } else { // mixed
+            // For mixed, fetch IDs from both, merge, sort, and then paginate in PHP
+            //Fetching IDs only improves performance
+            $objectiveIds = ObjectiveQuestion::where('quiz_id', $quiz->id)->pluck('id')->toArray();
+            $theoryIds = TheoryQuestion::where('quiz_id', $quiz->id)->pluck('id')->toArray();
+            $allIds = collect($objectiveIds)->merge($theoryIds)->sort()->values();
+            $totalQuestions = $allIds->count();
+            $questionsPageIds = $allIds->slice($offset, $perPage)->values();
+    
+            // Now fetch the actual questions for this page
+            $objectiveQuestions = ObjectiveQuestion::whereIn('id', $questionsPageIds)->get();
+            $theoryQuestions = TheoryQuestion::whereIn('id', $questionsPageIds)->get();
+            $questionsPage = $objectiveQuestions->concat($theoryQuestions)->sortBy('id')->values();
+        }
+    
         $hasNextPage = $offset + $perPage < $totalQuestions;
         $hasPrevPage = $page > 1;
         $totalPages = (int) ceil($totalQuestions / $perPage);
+    
         // Find the chunk for the current question (for backward compatibility in response)
         $currentQuestion = $questionsPage->first();
         $currentChunk = null;
         if ($currentQuestion) {
             $currentChunk = FileChunkQuestion::find($currentQuestion->file_chunk_question_id);
         }
+    
         // --- Progress Tracking Logic ---
         $progress = $this->getQuizProgress($quiz, $user, $format);
         // --- End Progress Tracking ---
+    
         return response()->json([
             'quiz' => [
                 'id' => $quiz->id,
@@ -176,7 +205,7 @@ class QuizController extends Controller
         $user = $request->user();
 
         // Get all quizzes created by the user
-        $quizzes = Quiz::where('user_id', $user->id)->get();
+        $quizzes = Quiz::with(['fileChunkQuestions'])->where('user_id', $user->id)->get();
 
         // For each quiz, get its chunk_ids (array of FileChunkQuestion IDs)
         foreach ($quizzes as $quiz) {
@@ -217,19 +246,38 @@ class QuizController extends Controller
             $processed = 0;
             $updates = [];
             foreach ($chunkIds as $index => $chunkId) {
-                $chunk = \App\Models\FileChunkQuestion::find($chunkId);
+                $chunk = FileChunkQuestion::find($chunkId);
                 if ($chunk) {
                     $format = $quiz->question_format;
                     if ($format === 'mixed') {
-                        // Alternate between objective and theory based on chunk index from the chunkIDs array
                         $format = ($index % 2 === 0) ? 'objective' : 'theory';
-
                     } else {
                         $format = strtolower($format);
                     }
                     // Generate questions for the chunk
-                    app(\App\Services\ChunkQuestionGeneratorService::class)
+                    $response  = app(ChunkQuestionGeneratorService::class)
                         ->generateQuestionsForChunkRecord($chunk, $format, true, $quiz->id);
+                    if(!$response){
+                        // Log the error and continue to the next chunk
+                        Log::error("Error generating questions for chunk ID $chunkId in quiz $quiz->id");
+                        $update = [
+                            'processed' => $processed + 1,
+                            'total' => $total,
+                            'chunk_id_just_processed' => $chunkId,
+                            'status' => 'error',
+                            'timestamp' => time(),
+                        ];
+                        $quiz->generation_progress = json_encode($update);
+                        $quiz->save();
+                        $updates[] = $update;
+                        // Send progress update with error status
+                        echo json_encode(['progress' => $updates]) . "\n";
+                        echo str_repeat(' ', 4096);
+                        flush();
+                        usleep(300000);
+                        $processed++;
+                        continue;
+                    }
                 }
                 $processed++;
                 $update = [
@@ -258,7 +306,8 @@ class QuizController extends Controller
         ]);
     }
 
-    // New endpoint to fetch current generation progress for a quiz
+    // Get quiz generation progress by linkId
+    // This method returns the progress of question generation for a quiz
     public function getQuizGenerationProgress(Request $request, $linkId)
     {
         $user = $request->user();
@@ -275,66 +324,59 @@ class QuizController extends Controller
         return response()->json(['progress' => $progress]);
     }
 
-    //This method helps to get all the total questions generated for a quiz so that pagination can be done on the frontend,specified for theory or objective questions
-    public function getTotalQuestionsForQuiz(Request $request, $linkId){
-        
-    }
-    
     /**
      * Get quiz progress for a user and format (objective/theory)
      */
-    private function getQuizProgress($quiz, $user, $format)
+    public function getQuizProgress($quiz, $user, $format)
     {
-        $allQuestions = collect();
-        if ($format === 'objective') {
-            $allQuestions = \App\Models\ObjectiveQuestion::where('quiz_id', $quiz->id)->orderBy('id')->get()->map(function($q) {
-                return ['id' => $q->id, 'type' => 'objective'];
-            });
-        } elseif ($format === 'theory') {
-            $allQuestions = \App\Models\TheoryQuestion::where('quiz_id', $quiz->id)->orderBy('id')->get()->map(function($q) {
-                return ['id' => $q->id, 'type' => 'theory'];
-            });
-        } else { // mixed
-            $objs = \App\Models\ObjectiveQuestion::where('quiz_id', $quiz->id)->orderBy('id')->get()->map(function($q) {
-                return ['id' => $q->id, 'type' => 'objective'];
-            });
-            $theos = \App\Models\TheoryQuestion::where('quiz_id', $quiz->id)->orderBy('id')->get()->map(function($q) {
-                return ['id' => $q->id, 'type' => 'theory'];
-            });
-            $allQuestions = $objs->concat($theos)->sortBy('id')->values();
-        }
-        $totalQuestions = $allQuestions->count();
-        $questionIds = $allQuestions->pluck('id')->all();
-        // Get all drafts for this user and quiz
-        $draftInstance = \App\Models\QuestionDraft::where('user_id', $user->id)
-            ->whereIn('file_chunk_question_id', $quiz->chunk_ids)
-            ->get();
-        $drafts = [];
-        foreach ($draftInstance as $draft) {
-            if ($format === 'objective') {
-                $drafts = $drafts + $draft->objective_answers;
-            } elseif ($format === 'theory') {
-                $drafts = $drafts + $draft->theory_answers;
+        try {
+            // 1. Get all question IDs and types for this quiz and format
+            $questionQuery = ($format === 'objective') ? ObjectiveQuestion::query() : TheoryQuestion::query();
+            if ($format === 'mixed') {
+                $objs = ObjectiveQuestion::select('id')->where('quiz_id', $quiz->id);
+                $theos = TheoryQuestion::select('id')->where('quiz_id', $quiz->id);
+                $allQuestions = $objs->union($theos)->orderBy('id')->get()->map(fn($q) => ['id' => $q->id, 'type' => $format]);
             } else {
-                $drafts = $drafts + $draft->objective_answers + $draft->theory_answers;
+                $allQuestions = $questionQuery->select('id')
+                    ->where('quiz_id', $quiz->id)
+                    ->orderBy('id')
+                    ->get()
+                    ->map(fn($q) => ['id' => $q->id, 'type' => $format]);
             }
-        }
-        $questionStatus = [];
-        $attemptedCount = 0;
-        foreach ($allQuestions as $q) {
-            $key = $q['id'];
-            $attempted = isset($drafts[$key]);
-            $questionStatus[] = [
-                'id' => $q['id'],
-                'type' => $q['type'],
-                'attempted' => $attempted
+
+            // 2. Get all drafts for this user and quiz, only answer keys
+            $draftInstances = QuestionDraft::where('user_id', $user->id)
+                ->whereIn('file_chunk_question_id', $quiz->chunk_ids)
+                ->get(['objective_answers', 'theory_answers']);
+
+            // 3. Build a set of attempted question IDs
+            $attemptedIds = [];
+            foreach ($draftInstances as $draft) {
+                $answers = ($format === 'objective') ? $draft->objective_answers : ($format === 'theory' ? $draft->theory_answers : array_merge($draft->objective_answers ?? [], $draft->theory_answers ?? []));
+                $attemptedIds = array_merge($attemptedIds, array_keys($answers ?? []));
+            }
+            $attemptedIds = array_flip(array_unique($attemptedIds)); // for fast lookup
+
+            // 4. Build status array
+            $attemptedCount = 0;
+            $questionStatus = array_map(function ($q) use (&$attemptedCount, $attemptedIds) {
+                $attempted = isset($attemptedIds[$q['id']]);
+                if ($attempted) $attemptedCount++;
+                return [
+                    'id' => $q['id'],
+                    'type' => $q['type'],
+                    'attempted' => $attempted
+                ];
+            }, $allQuestions->toArray());
+
+            return [
+                'total_questions' => count($allQuestions),
+                'attempted_questions' => $attemptedCount,
+                'question_status' => $questionStatus,
             ];
-            if ($attempted) $attemptedCount++;
+        } catch (\Exception $e) {
+            Log::error("Error at getQuizProgress: " . $e->getMessage());
+            return response()->json(['error' => 'An error occurred while fetching quiz progress.'], 500);
         }
-        return [
-            'total_questions' => $totalQuestions,
-            'attempted_questions' => $attemptedCount,
-            'question_status' => $questionStatus,
-        ];
     }
 }

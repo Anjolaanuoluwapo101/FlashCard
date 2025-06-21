@@ -11,7 +11,7 @@ class CreateQuizzesTable extends Migration
         Schema::create('quizzes', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained()->onDelete('cascade');
-            $table->json('chunk_ids');
+            $table->json('chunk_ids')->default(json_encode([]));
             $table->string('title');
             $table->text('description')->nullable();
             $table->string('passcode')->nullable();

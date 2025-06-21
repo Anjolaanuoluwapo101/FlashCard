@@ -7,6 +7,8 @@ use App\Http\Controllers\QuizController;
 use App\Services\MetaAIService;
 use Inertia\Inertia;
 use App\Http\Controllers\QuestionDraftController;
+use App\Http\Controllers\StudyBuddyController;
+
 
 ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
 
@@ -52,7 +54,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/create', function () { return Inertia::render('quiz/QuizCreation');})->name('quiz.form');
         //Get all Quizzes created by the user
         Route::get('/list', [QuizController::class, 'getUserQuizzes'])->name('quiz.getAll');
-        
+        //Create the quiz
         Route::post('/create', [QuizController::class, 'createQuiz'])->name('quiz.generateQuiz');
         // Generate questions for the quiz based on selected chunks
         Route::get('/generate/questions/{linkId}', [QuizController::class, 'generateAllQuestionsForQuiz'])->name('quiz.generateAllQuestionsForQuiz');
@@ -62,6 +64,21 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         //Get quiz questions by linkId 
         Route::post('/questions/{linkId}', [QuizController::class, 'getQuizQuestions'])->name('quiz.getQuestions');
     
+    });
+
+    //Study Buddy routes
+    Route::prefix('study-buddy')->group(function () {
+        // Route for Study Buddy upload (POST for file/hash upload)
+        Route::get('/upload', function () { return Inertia::render('StudyBuddyUpload'); });
+        Route::post('/upload', [StudyBuddyController::class, 'upload'])->name('studybuddy.upload');
+        // Start or resume a Study Buddy session for a quiz
+        Route::post('/start-session', [StudyBuddyController::class, 'startSession'])->name('studybuddy.startSession');
+        // Get the next question for the current session
+        Route::get('/next-question/{sessionId}/{step}/{filter?}', [StudyBuddyController::class, 'nextQuestion'])->name('studybuddy.nextQuestion');
+        // Toggle mode (objective/theory) for the session
+        Route::post('/toggle-mode/{sessionId}', [StudyBuddyController::class, 'toggleMode'])->name('studybuddy.toggleMode');
+        // Tag question complexity for the session
+        Route::post('/tag-complexity/{sessionId}/{questionId}', [StudyBuddyController::class, 'tagComplexity'])->name('studybuddy.tagComplexity');
     });
 
 

@@ -61,94 +61,107 @@ class FileHandler extends Controller
         $user = $request->user();
         // Confirm if files were uploaded
         $files = $request->allFiles()['files'];
+        if (empty($files)) {
+            return response()->json(['error' => 'No files uploaded'], 400);
+        }
 
         $results = [];
 
-        foreach ($files as $file) {
+        foreach ($files as $index => $file) {
+
             $fileContentHash = md5_file($file->getRealPath());
             $metadataHash = md5($file->getSize() . $file->getMimeType() . $fileContentHash);
 
             $extension = strtolower($file->getClientOriginalExtension());
+            $results[$index]['file_type'] += $extension; // Add file type to results
 
             // Check if file already processed
-            switch ($extension) {
-                case 'pdf':
-                    $existing = PDF::where('hash', $metadataHash)->first();
-                    if ($existing) {
-                        $results[] = [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File already processed.',
-                            'text_file_path' => Storage::url($existing->stored_text_file_path),
-                        ];
-                        // Check if there are chunks available
-                        $this->chunk = $this->textFileChunkReader->readChunk($existing);
-                        if ($this->chunk) {
-                            $results[] = [
-                                'chunk' => $this->chunk,
-                                'message' => 'Next chunk available.',
-                            ];
-                        } else {
-                            $results[] = [
+            try{
+                switch ($extension) {
+                    case 'pdf':
+                        $existing = PDF::where('hash', $metadataHash)->first();
+                        if ($existing) {
+                            $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
-                                'message' => 'No chunks available.',
+                                'message' => 'File already processed.',
+                                'text_file_path' => Storage::url($existing->stored_text_file_path),
                             ];
+                            // Check if there are chunks available
+                            $this->chunk = $this->textFileChunkReader->readChunk($existing);
+                            if ($this->chunk) {
+                                $results[$index] += [
+                                    'chunk' => $this->chunk,
+                                    'message' => 'Next chunk available.',
+                                ];
+                            } else {
+                                $results[$index] += [
+                                    'file' => $file->getClientOriginalName(),
+                                    'message' => 'No chunks available.',
+                                ];
+                            }
+                            continue 2;
                         }
-                        continue 2;
-                    }
-                    break;
-                case 'pptx':
-                    $existing = PPTX::where('hash', $metadataHash)->first();
-                    if ($existing) {
-                        $results[] = [
+                        break;
+                    case 'pptx':
+                        $existing = PPTX::where('hash', $metadataHash)->first();
+                        if ($existing) {
+                            $results[$index] += [
+                                'file' => $file->getClientOriginalName(),
+                                'message' => 'File already processed.',
+                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                            ];
+                            continue 2;
+                        }
+                        break;
+                    case 'ppt':
+                        $existing = PPT::where('hash', $metadataHash)->first();
+                        if ($existing) {
+                            $results[$index] += [
+                                'file' => $file->getClientOriginalName(),
+                                'message' => 'File already processed.',
+                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                            ];
+                            continue 2;
+                        }
+                        break;
+                    case 'doc':
+                        $existing = DOC::where('hash', $metadataHash)->first();
+                        if ($existing) {
+                            $results[$index] += [
+                                'file' => $file->getClientOriginalName(),
+                                'message' => 'File already processed.',
+                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                            ];
+                            continue 2;
+                        }
+                        break;
+                    case 'docx':
+                        $existing = DOCX::where('hash', $metadataHash)->first();
+                        if ($existing) {
+                            $results[$index] += [
+                                'file' => $file->getClientOriginalName(),
+                                'message' => 'File already processed.',
+                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                            ];
+                            continue 2;
+                        }
+                        break;
+                    default:
+                        $results[$index] += [
                             'file' => $file->getClientOriginalName(),
-                            'message' => 'File already processed.',
-                            'text_file_path' => Storage::url($existing->stored_text_file_path),
+                            'message' => 'Unsupported file type.',
                         ];
                         continue 2;
-                    }
-                    break;
-                case 'ppt':
-                    $existing = PPT::where('hash', $metadataHash)->first();
-                    if ($existing) {
-                        $results[] = [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File already processed.',
-                            'text_file_path' => Storage::url($existing->stored_text_file_path),
-                        ];
-                        continue 2;
-                    }
-                    break;
-                case 'doc':
-                    $existing = DOC::where('hash', $metadataHash)->first();
-                    if ($existing) {
-                        $results[] = [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File already processed.',
-                            'text_file_path' => Storage::url($existing->stored_text_file_path),
-                        ];
-                        continue 2;
-                    }
-                    break;
-                case 'docx':
-                    $existing = DOCX::where('hash', $metadataHash)->first();
-                    if ($existing) {
-                        $results[] = [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File already processed.',
-                            'text_file_path' => Storage::url($existing->stored_text_file_path),
-                        ];
-                        continue 2;
-                    }
-                    break;
-                default:
-                    $results[] = [
-                        'file' => $file->getClientOriginalName(),
-                        'message' => 'Unsupported file type.',
-                    ];
-                    continue 2;
+                }
+            } catch (\Exception $e) {
+                $results[$index] += [
+                    'file' => $file->getClientOriginalName(),
+                    'message' => 'Error checking existing file: ' . $e->getMessage(),
+                ];
             }
 
             $tempPath = $file->getPathname();
+            
 
             try {
                 switch ($extension) {
@@ -167,7 +180,7 @@ class FileHandler extends Controller
                             'stored_text_file_path' => $textFilePath,
                             'position' => 0,
                         ]);
-                        $results[] = [
+                        $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
@@ -189,7 +202,7 @@ class FileHandler extends Controller
                             'stored_text_file_path' => $textFilePath,
                             'position' => 0,
                         ]);
-                        $results[] = [
+                        $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
@@ -197,14 +210,14 @@ class FileHandler extends Controller
                         Storage::disk('local')->delete($tempPath);
                         break;
                     case 'ppt':
-                        $results[] = [
+                        $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'PPT file processing not implemented yet.',
                         ]; 
                         Storage::delete($tempPath);
                         break;
                     case 'doc':
-                        $results[] = [
+                        $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'DOC file processing not implemented yet.',
                         ]; 
@@ -225,7 +238,7 @@ class FileHandler extends Controller
                             'stored_text_file_path' => $textFilePath,
                             'position' => 0,
                         ]);
-                        $results[] = [
+                        $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
@@ -233,7 +246,7 @@ class FileHandler extends Controller
                         Storage::disk('local')->delete($tempPath);
                         break;
                     default:
-                        $results[] = [
+                        $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File type processing not implemented yet.',
                         ]; 
@@ -242,11 +255,12 @@ class FileHandler extends Controller
                 }
             } catch (\Exception $e) {
                 Storage::delete($tempPath);
-                $results[] = [
+                $results[$index] += [
                     'file' => $file->getClientOriginalName(),
                     'message' => 'Error processing file: ' . $e->getMessage(),
                 ];
             }
+
         }
 
         return response()->json(['results' => $results]);
@@ -254,37 +268,37 @@ class FileHandler extends Controller
 
 
     //Currently not in use.
-    public function getQuestions(FileRequest $request)
-    {
-        $format = $request->input('format', 'objective'); // or 'theory'
-        $hashID = $request->input('hash');
-        $startPosition = $request->input('start_position', 0); //not in use
-        $chunkSize = 1000; // fixed at 1000.
+    // public function getQuestions(FileRequest $request)
+    // {
+    //     $format = $request->input('format', 'objective'); // or 'theory'
+    //     $hashID = $request->input('hash');
+    //     $startPosition = $request->input('start_position', 0); //not in use
+    //     $chunkSize = 1000; // fixed at 1000.
 
-        $modelInstance = $this->fileModelFinder->findByHash($hashID);
-        if (!$modelInstance) {
-            return response()->json([ 'code' => 7, 'message' => 'File not found.'], 404);
-        }
+    //     $modelInstance = $this->fileModelFinder->findByHash($hashID);
+    //     if (!$modelInstance) {
+    //         return response()->json([ 'code' => 7, 'message' => 'File not found.'], 404);
+    //     }
 
-        $record = $this->chunkQuestionGenerator->findOrCreateChunkAndGenerateQuestions($modelInstance, $format, $startPosition, $chunkSize);
+    //     $record = $this->chunkQuestionGenerator->findOrCreateChunkAndGenerateQuestions($modelInstance, $format, $startPosition, $chunkSize);
 
-        if ($record == null) {
-            return response()->json([ 'code' => 5, 'message' => 'No More Chunks'],404);
-        }
+    //     if ($record == null) {
+    //         return response()->json([ 'code' => 5, 'message' => 'No More Chunks'],404);
+    //     }
 
-        if($record == '</>'){
-            return response()->json([ 'code' => 3, 'message' => 'Next Chunk Could Not Be Created'], 404);
-        }
+    //     if($record == '</>'){
+    //         return response()->json([ 'code' => 3, 'message' => 'Next Chunk Could Not Be Created'], 404);
+    //     }
 
-        return response()->json([
-            'chunk' => [
-                'start' => $record->start_position,
-                'stop' => $record->stop_position,
-                'questions' => $format === 'objective' ? $record->objectiveQuestions : $record->theoryQuestions,
-                'format' => $record->format,
-            ]
-        ],200);
-    }
+    //     return response()->json([
+    //         'chunk' => [
+    //             'start' => $record->start_position,
+    //             'stop' => $record->stop_position,
+    //             'questions' => $format === 'objective' ? $record->objectiveQuestions : $record->theoryQuestions,
+    //             'format' => $record->format,
+    //         ]
+    //     ],200);
+    // }
 
     
     // List all uploaded files by the authenticated user
@@ -329,7 +343,6 @@ class FileHandler extends Controller
         $validator = Validator::make($request->all(), [
             'file_id' => 'required|integer',
             'file_type' => 'required|string',
-            // 'format' => 'required|string|in:objective,theory,mixed',
         ]);
 
         if ($validator->fails()) {
@@ -345,27 +358,10 @@ class FileHandler extends Controller
             return response()->json(['message' => 'File not found'], 404);
         }
 
-        // Reset position to 0 to start chunking from beginning
-        $fileModel->position = 0;
-        $fileModel->save();
-
-        $chunks = [];
-        $chunkIndex = 0;
-
-        while (true) {
-            // Only create chunk records, do not generate questions or assign format
-            $chunk = $this->chunkQuestionGenerator->findOrCreateChunk($fileModel, null, 1000);
-            if ($chunk === null) {
-                break; // No more chunks
-            }
-            if ($chunk === '</>') {
-                return response()->json(['message' => 'Error generating chunk questions'], 500);
-            }
-            $chunks[] = $chunk;
-            $chunkIndex++;
-            // Move fileModel position forward for next chunk
-            $fileModel->position = $chunk->stop_position;
-            $fileModel->save();
+        // Use the service method for chunking
+        $chunks = $this->chunkQuestionGenerator->generateAllChunksForFile($fileModel, 1000);
+        if($chunks == []){
+            return response()->json(['message' => 'No More Chunks'], 404);
         }
 
         return response()->json(['chunks' => $chunks]);

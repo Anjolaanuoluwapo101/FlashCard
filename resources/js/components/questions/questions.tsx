@@ -29,6 +29,19 @@ type QuizData = {
 
 
 
+    /**
+     * Renders a list of questions for a file chunk.
+     * @param {ObjectiveQuestion[]} ObjectiveQuestions - an array of objective questions
+     * @param {TheoryQuestion[]} TheoryQuestions - an array of theory questions
+     * @param {boolean} loading - true if the questions are being loaded, false otherwise
+     * @param {number} page - the current page number
+     * @param {number} totalQuestions - the total number of questions
+     * @param {boolean} hasNextPage - true if there is a next page, false otherwise
+     * @param {boolean} hasPrevPage - true if there is a previous page, false otherwise
+     * @param {(page: number) => void} fetchPageQuestions - a function to fetch the questions for a given page number
+     * @param {QuizData} quizData - the data related to the quiz (id, title, description, link_id, question_format, time_limit, start_time, end_time)
+     * @returns {JSX.Element}
+     */
 export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [], loading = false, page = 1, totalQuestions = 0, hasNextPage = false, hasPrevPage = false, fetchPageQuestions , quizData = false }: { ObjectiveQuestions?: ObjectiveQuestion[], TheoryQuestions?: TheoryQuestion[], loading?: boolean, page?: number, totalQuestions?: number, hasNextPage?: boolean, hasPrevPage?: boolean, fetchPageQuestions: (page: number) => void , quizData?: QuizData }) {
     //obtain the file_chunk_id from just one of the question(all questions in the same file chunk will have the same file_chunk_id)
     const fileChunkId = ObjectiveQuestions.length > 0 ? ObjectiveQuestions[0].file_chunk_question_id : (TheoryQuestions.length > 0 ? TheoryQuestions[0].file_chunk_question_id : null);
@@ -106,17 +119,8 @@ export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [
         loadDraftAnswers(quizData ? quizData.id : null);
     }, [fileChunkId]);
 
-    // Auto-save draft on answer change (debounced)
-    // useEffect(() => {
-    //     //check if questions has  been received
-    //     if (ObjectiveQuestions.length === 0 && TheoryQuestions.length === 0) {
-    //         return;
-    //     }
-    //     if (!fileChunkId) return;
-    //     return saveAnswers();
-    // }, [fileChunkId]);
-
     const saveAnswers = () => {
+        console.log(quizData);
         if(quizData === false) {
             setMessage('Quiz data not available for saving draft.');
             return;
@@ -235,10 +239,7 @@ export default function Questions({ ObjectiveQuestions = [], TheoryQuestions = [
                     </Button>
                 </div>
             ))}
-            {/* <Button type="submit" disabled={submitting} className="mt-4">
-                {submitting ? 'Submitting...' : 'Submit Answers'}
-            </Button> */}
-
+            
             <div className="flex justify-between mt-4">
                 <Button type="button" onClick={prevPage} disabled={!hasPrevPage || loading}>
                     Previous
