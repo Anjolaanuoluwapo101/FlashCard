@@ -1,0 +1,13 @@
+.pdfViewer {
+    width: 100%;
+    background: #eee;
+}
+
+.page {
+    margin: 1rem auto;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+.textLayer {
+    pointer-events: none;
+}

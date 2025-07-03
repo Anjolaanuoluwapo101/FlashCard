@@ -19,6 +19,8 @@ class CreateQuizzesTable extends Migration
             $table->integer('time_limit')->nullable()->comment('Time limit in minutes');
             $table->timestamp('start_time')->nullable();
             $table->timestamp('end_time')->nullable();
+            $table->json('generation_progress')->nullable();
+            $table->json('chunk_progress')->nullable();
             $table->timestamps();
         });
     }

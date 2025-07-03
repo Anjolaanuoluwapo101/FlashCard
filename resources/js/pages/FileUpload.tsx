@@ -1,6 +1,6 @@
 import { Head, useForm } from '@inertiajs/react';
-import { FormEventHandler, useState } from 'react';
-
+import { FormEventHandler, useState, useEffect } from 'react';
+import axios from 'axios';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,6 +22,13 @@ export default function FileUpload() {
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ];
 
+  useEffect(() => {
+    // Get CSRF cookie for Sanctum
+    async () => {
+      await axios.get('/sanctum/csrf-cookie', { withCredentials: true });
+    }
+  }, []);
+
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setMessage('');
     if (e.target.files && e.target.files.length > 0) {
@@ -42,7 +49,7 @@ export default function FileUpload() {
     }
   };
 
-  const submit: FormEventHandler = (e) => {
+  const submit: FormEventHandler = async (e) => {
     e.preventDefault();
     if (data.files.length === 0) {
       setMessage('Please select at least one file to upload.');
@@ -59,7 +66,7 @@ export default function FileUpload() {
         setMessage('Files uploaded successfully.');
         reset('files');
       },
-      onError: (error) => {
+      onError: (error: any) => {
         console.log(error)
         setMessage('An error occurred during file upload.');
       },
@@ -79,7 +86,7 @@ export default function FileUpload() {
             multiple
             required
             // onChange={onFileChange}
-            onChange = {
+            onChange={
               (e) => setData('files', e.target.files ? Array.from(e.target.files) : [])
             }
             disabled={processing}

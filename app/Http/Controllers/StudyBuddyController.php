@@ -12,13 +12,13 @@ use App\Models\TheoryQuestion;
 use App\Services\ChunkQuestionGeneratorService;
 use App\Models\FileChunkQuestion;
 use App\Models\QuestionDraft;
-use App\Models\DOC;
 use App\Models\DOCX;
 use App\Models\PPT;
 use App\Models\PPTX;
 use App\Models\PDF;
 use app\Factories\FileModelFinder;
 use Illuminate\Support\Facades\Log;
+use App\Models\StudyBuddyAttempt;
 
 
 class StudyBuddyController extends Controller
@@ -59,6 +59,129 @@ class StudyBuddyController extends Controller
     }
 
     // Upload file(s) and chunk them (accepts file upload or file hash(es))
+    // public function upload(FileUploadRequest $request, ChunkQuestionGeneratorService $chunkService)
+    // {
+    //     $user = $request->user();
+    //     if (!$user) {
+    //         return response()->json(['error' => 'Unauthorized'], 401);
+    //     }
+
+    //     $fileHandler = app(FileHandler::class);
+    //     $fileModelFinder = app(FileModelFinder::class);
+    //     $results = [];
+
+    //     // Accept either uploaded files or file_hashes (array or string)
+    //     $fileHashes = $request->input('file_hashes', []);
+    //     if (is_string($fileHashes)) {
+    //         $fileHashes = [$fileHashes];
+    //     }
+    //     var_dump($fileHashes);
+
+    //     if ($request->hasFile('files')) {
+    //         $files = $request->allFiles()['files'];
+    //     }
+
+    //     if (!empty($files)) {
+    //         // Handle uploaded files via FileHandler
+    //         $fileUploadResponse = $fileHandler->upload($request);
+    //         // echo $fileUploadResponse;
+
+    //         $fileUploadData = $fileUploadResponse->getData(true);
+    //         // var_dump($fileUploadData);
+    //         $fileUploadData = $fileUploadData['results'] ?? [];
+    //         foreach ($fileUploadData as $index => $result) {
+    //             echo "Not empty";
+    //             // echo $result;
+    //             if (empty($result['text_file_path'])) continue;
+
+    //             $fileType = $result['file_type'];
+    //             $fileModel = null;
+    //             switch ($fileType) {
+    //                 case 'pdf':
+    //                     $fileType = PDF::class;
+    //                     break;
+    //                 case 'docx':
+    //                     $fileType = DOCX::class;
+    //                     break;
+    //                 case 'pptx':
+    //                     $fileType = PPTX::class;
+    //                     break;
+    //                 case 'ppt':
+    //                     $fileType = PPT::class;
+    //                     break;
+    //                 default:
+    //                     continue 2;
+    //             }
+    //             echo $result['existing']['hash'];
+    //             $fileModels = $fileType::where('user_id', $user->id)
+    //                 // ->where('stored_text_file_path', '=', $result['text_file_path'])
+    //                 ->where('hash', '=', $result['existing']['hash'])
+    //                 // ->latest()
+    //                 ->get(); // Get the latest instance
+    //             var_dump($fileModels);
+    //             $fileModel = $fileModels->first();
+    //             if ($fileModel) {
+    //                 $results[] = $fileModel;
+    //             }
+    //         }
+    //     }
+    //     // Handle file hashes (fetch existing file models)
+    //     if (!empty($fileHashes)) {
+    //         foreach ($fileHashes as $hash) {
+    //             $fileModel = $fileModelFinder->findByHash($hash);
+    //             if ($fileModel && $fileModel->user_id === $user->id) {
+    //                 $results[] = $fileModel;
+    //             }
+    //         }
+    //     }
+
+    //     if (empty($results)) {
+    //         return response()->json(['error' => 'No valid files found for processing.'], 422);
+    //     }
+
+    //     //Create a new Quiz under which all questions will be stored
+    //     $quiz = Quiz::create([
+    //         'user_id' => $user->id,
+    //         'title' => $request->input('title', 'Untitled'),
+    //         'link_id' =>  bin2hex(random_bytes(8))
+    //     ]);
+
+    //     foreach ($results as $fileModel) {
+    //         $chunks = $chunkService->generateAllChunksForFile($fileModel, 1000);
+    //         if ($chunks == []) {
+    //             Log::warning("Chunking failed for file: " . $fileModel->stored_text_file_path);
+    //         }
+    //         $progress = [];
+    //         foreach ($chunks as $i => $chunk) {
+    //             $progress[] = [
+    //                 'chunk_id' => $chunk['id'] ?? $chunk->id,
+    //                 'start_position' => $chunk['start_position'] ?? $chunk->start_position,
+    //                 'stop_position' => $chunk['stop_position'] ?? $chunk->stop_position,
+    //                 'questions_generated' => $i === 0,
+    //             ];
+    //         }
+    //         $quiz->chunk_ids = array_map(fn($c) => $c['id'] ?? $c->id, $chunks);
+    //         $quiz->chunk_progress = $progress;
+    //         $quiz->save();
+    //         // Only generate questions for the first chunk
+    //         if (count($chunks) > 0) {
+    //             $firstChunkId = is_array($chunks[0]) ? $chunks[0]['id'] : $chunks[0]->id;
+    //             $firstChunkModel = FileChunkQuestion::find($firstChunkId);
+    //             if ($firstChunkModel) {
+    //                 $chunkService->generateQuestionsForChunkRecord($firstChunkModel, 'objective', true, $quiz->id);
+    //                 $chunkService->generateQuestionsForChunkRecord($firstChunkModel, 'theory', true, $quiz->id);
+    //             }
+    //         }
+    //     }
+    //     return response()->json([
+    //         'quiz_id' => $quiz->id,
+    //         'link_id' => $quiz->link_id,
+    //         'chunks_count' => count($chunks),
+    //         'first_chunk_index' => 0,
+    //         'chunk_progress' => $progress,
+    //     ]);
+    // }
+
     public function upload(FileUploadRequest $request, ChunkQuestionGeneratorService $chunkService)
     {
         $user = $request->user();
@@ -73,45 +196,49 @@ class StudyBuddyController extends Controller
         // Accept either uploaded files or file_hashes (array or string)
         $fileHashes = $request->input('file_hashes', []);
         if (is_string($fileHashes)) {
-            $fileHashes = [$fileHashes];
+            $fileHashes = array_filter(array_map('trim', explode(',', $fileHashes)));
         }
 
+        // Handle uploaded files
         if ($request->hasFile('files')) {
             $files = $request->allFiles()['files'];
-        }
-
-        if (!empty($files)) {
-            // Handle uploaded files via FileHandler
             $fileUploadResponse = $fileHandler->upload($request);
-            $fileUploadData = $fileUploadResponse->getData(true);
-            foreach (($fileUploadData['results'] ?? []) as $result) {
+            $fileUploadData = $fileUploadResponse->getData(true)['results'] ?? [];
+            foreach ($fileUploadData as $result) {
                 if (empty($result['text_file_path']) || empty($result['file_type'])) continue;
                 $fileType = $result['file_type'];
+                $modelClass = match ($fileType) {
+                    'pdf' => PDF::class,
+                    'docx' => DOCX::class,
+                    'pptx' => PPTX::class,
+                    'ppt' => PPT::class,
+                    default => null,
+                };
+                if (!$modelClass) continue;
+                // Try to get by hash if available, else fallback to path
+                $hash = $result['existing']['hash'] ?? $result['hash'] ?? null;
+                echo $hash;
                 $fileModel = null;
-                switch ($fileType) {
-                    case 'pdf':
-                        $fileType = PDF::class;
-                        break;
-                    case 'docx':
-                        $fileType = DOCX::class;
-                        break;
-                    case 'pptx':
-                        $fileType = PPTX::class;
-                        break;
-                    case 'ppt':
-                        $fileType = PPT::class;
-                        break;
-                    default:
-                        continue 2;
+                if ($hash) {
+                    $fileModel = $modelClass::where('user_id', $user->id)
+                        ->where('hash', $hash)
+                        ->latest()
+                        ->first();
                 }
-                $fileModel = $fileType::where('user_id', $user->id)
-                    ->where('stored_text_file_path', 'like', '%' . basename($result['text_file_path']) . '%')
-                    ->latest('id')->first();
+                // var_dump($fileModel);
+                if (!$fileModel) {
+                    $fileModel = $modelClass::where('user_id', $user->id)
+                        ->where('stored_text_file_path', 'like', '%' . basename($result['text_file_path']) . '%')
+                        ->latest()
+                        ->first();
+                }
+                // var_dump($fileModel);
                 if ($fileModel) {
                     $results[] = $fileModel;
                 }
             }
         }
+
         // Handle file hashes (fetch existing file models)
         if (!empty($fileHashes)) {
             foreach ($fileHashes as $hash) {
@@ -126,19 +253,20 @@ class StudyBuddyController extends Controller
             return response()->json(['error' => 'No valid files found for processing.'], 422);
         }
 
-        //Create a new Quiz under which all questions will be stored
+        // Create a new Quiz under which all questions will be stored
         $quiz = Quiz::create([
             'user_id' => $user->id,
             'title' => $request->input('title', 'Untitled'),
-            'link_id' =>  bin2hex(random_bytes(8))
+            'link_id' => bin2hex(random_bytes(8))
         ]);
 
+        $progress = [];
         foreach ($results as $fileModel) {
             $chunks = $chunkService->generateAllChunksForFile($fileModel, 1000);
-            if ($chunks == []) {
+            if (empty($chunks)) {
                 Log::warning("Chunking failed for file: " . $fileModel->stored_text_file_path);
+                continue;
             }
-            $progress = [];
             foreach ($chunks as $i => $chunk) {
                 $progress[] = [
                     'chunk_id' => $chunk['id'] ?? $chunk->id,
@@ -150,20 +278,26 @@ class StudyBuddyController extends Controller
             $quiz->chunk_ids = array_map(fn($c) => $c['id'] ?? $c->id, $chunks);
             $quiz->chunk_progress = $progress;
             $quiz->save();
-            // Only generate questions for the first chunk
+            // Only generate questions for the first chunk if none exist for that chunk
             if (count($chunks) > 0) {
                 $firstChunkId = is_array($chunks[0]) ? $chunks[0]['id'] : $chunks[0]->id;
                 $firstChunkModel = FileChunkQuestion::find($firstChunkId);
                 if ($firstChunkModel) {
-                    $chunkService->generateQuestionsForChunkRecord($firstChunkModel, 'objective', true, $quiz->id);
-                    $chunkService->generateQuestionsForChunkRecord($firstChunkModel, 'theory', true, $quiz->id);
+                    $hasObjective = ObjectiveQuestion::where('file_chunk_question_id', $firstChunkId)->exists();
+                    $hasTheory = TheoryQuestion::where('file_chunk_question_id', $firstChunkId)->exists();
+                    if (!$hasObjective) {
+                        $chunkService->generateQuestionsForChunkRecord($firstChunkModel, 'objective', true);
+                    }
+                    if (!$hasTheory) {
+                        $chunkService->generateQuestionsForChunkRecord($firstChunkModel, 'theory', true);
+                    }
                 }
             }
         }
         return response()->json([
             'quiz_id' => $quiz->id,
             'link_id' => $quiz->link_id,
-            'chunks_count' => count($chunks),
+            'chunks_count' => count($quiz->chunk_ids ?? []),
             'first_chunk_index' => 0,
             'chunk_progress' => $progress,
         ]);
@@ -374,7 +508,7 @@ class StudyBuddyController extends Controller
         }
 
         // Save or update the complexity tag
-        $complexity = \App\Models\QuestionComplexity::updateOrCreate(
+        $complexity = QuestionComplexity::updateOrCreate(
             [
                 'question_id' => $questionId,
                 'question_type' => $questionType,
@@ -397,5 +531,87 @@ class StudyBuddyController extends Controller
     public function progress(Request $request, $sessionId)
     {
         // ...logic to return session progress...
+    }
+
+    /**
+     * Submit/check an answer for a question in StudyBuddy using StudyBuddyAnswer.
+     * Uses session current_mode to determine type.
+     *
+     * @param Request $request
+     * @param int $sessionId
+     * @param int $questionId
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function submitAnswer(Request $request, $sessionId, $questionId)
+    {
+        $user = $request->user();
+        $session = StudyBuddySession::where('id', $sessionId)
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+        $quiz = Quiz::findOrFail($session->quiz_id);
+        $answer = $request->input('answer');
+        $mode = $session->current_mode;
+
+        // Find the question based on mode
+        if ($mode === 'objective') {
+            $question = ObjectiveQuestion::find($questionId);
+        } else if ($mode === 'theory') {
+            $question = TheoryQuestion::find($questionId);
+        } else if ($mode === 'mixed') {
+            // Try both
+            $question = ObjectiveQuestion::find($questionId) ?? TheoryQuestion::find($questionId);
+        } else {
+            $question = null;
+        }
+        if (!$question) {
+            return response()->json(['message' => 'Question not found.'], 404);
+        }
+
+        // Prepare answer record
+        $isCorrect = null;
+        $similarity = null;
+        $verdict = null;
+        $aiFeedback = null;
+        if ($mode === 'objective' || ($mode === 'mixed' && $question instanceof ObjectiveQuestion)) {
+            $isCorrect = ($answer == $question->answer);
+            $verdict = $isCorrect ? 'correct' : 'incorrect';
+        } else if ($mode === 'theory' || ($mode === 'mixed' && $question instanceof TheoryQuestion)) {
+            // Text similarity
+            if (is_string($answer) && is_string($question->answer)) {
+                similar_text(strip_tags(strtolower($answer)), strip_tags(strtolower($question->answer)), $percent);
+                $similarity = round($percent, 2);
+            }
+            $verdict = $similarity >= 80 ? 'highly similar' : ($similarity >= 50 ? 'partially correct' : 'not similar');
+            // AI stub
+            // $aiFeedback = app(MetaAIService::class)->checkTheoryAnswer($answer, $question->answer);
+        }
+
+        // Save or update StudyBuddyAnswer
+        $studyAnswer = StudyBuddyAttempt::updateOrCreate(
+            [
+                'user_id' => $user->id,
+                'session_id' => $session->id,
+                'quiz_id' => $quiz->id,
+                'question_id' => $questionId,
+            ],
+            [
+                'answer' => $answer,
+                'is_correct' => $isCorrect,
+                'similarity' => $similarity,
+                'mode' => $mode,
+            ]
+        );
+
+        // Return feedback
+        return response()->json([
+            'result' => $verdict,
+            'is_correct' => $isCorrect,
+            'similarity_percent' => $similarity,
+            'ai_feedback' => $aiFeedback,
+            'correct_answer' => $question->answer,
+            'your_answer' => $answer,
+            'question_id' => $questionId,
+            'type' => $mode,
+        ]);
     }
 }

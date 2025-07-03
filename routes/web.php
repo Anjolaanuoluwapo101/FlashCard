@@ -8,39 +8,49 @@ use App\Services\MetaAIService;
 use Inertia\Inertia;
 use App\Http\Controllers\QuestionDraftController;
 use App\Http\Controllers\StudyBuddyController;
+use App\Models\Quiz;
+use App\Http\Controllers\UserAiModelSettingController;
 
 
-ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
+// ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
 
-Route::get('/', function () {return Inertia::render('welcome');})->name('home');
+Route::get('/', function () {
+    return Inertia::render('welcome');
+})->name('home');
 
 
 Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     // File upload and processing routes
     Route::prefix('file')->group(function () {
-        Route::get('/upload', function () {return Inertia::render('FileUpload');});
+        Route::get('/upload', function () {
+            return Inertia::render('FileUpload');
+        });
         Route::post('/upload', [FileHandler::class, 'upload'])->name('file.upload');
-        Route::get('/questions', function () {return Inertia::render('FileQuestions');});
+        Route::get('/questions', function () {
+            return Inertia::render('FileQuestions');
+        });
         Route::post('/questions', [FileHandler::class, 'getQuestions'])->name('file.getQuestions');
         Route::post('/generate-chunks', [FileHandler::class, 'generateChunks'])->name('file.generateChunks');
         Route::get('/list', [FileHandler::class, 'listUserFiles'])->name('file.list');
-        
+
         // File list and chunk generation UI
-        Route::get('/show', function () {return Inertia::render('FileManipulation');});
+        Route::get('/show', function () {
+            return Inertia::render('FileManipulation');
+        });
     });
 
     // Quiz related routes
     Route::prefix('quiz')->group(function () {
         Route::get('/attempt/{linkId}', function () {
             //Check if all questions are generated for the quiz using the generation_progress field
-            $quiz = \App\Models\Quiz::where('link_id', request()->route('linkId'))->firstOrFail();
+            $quiz = Quiz::where('link_id', request()->route('linkId'))->firstOrFail();
             if ($quiz->generation_progress) {
                 //parse the JSON to check if all questions are generated
                 $progress = json_decode($quiz->generation_progress, true);
                 //compare the count of generated questions with the total chunk count
-                if($progress['processed']  == $progress['total']) {
+                if ($progress['processed']  == $progress['total']) {
                     //All questions are generated, proceed to quiz attempt
-                     return Inertia::render('QuizAttempt',['linkId' => request()->route('linkId')]);
+                    return Inertia::render('QuizAttempt', ['linkId' => request()->route('linkId')]);
                 } else {
                     //Not all questions are generated, redirect to quiz generation progress page
                     //return an inbuilt error message
@@ -51,7 +61,9 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
                 echo "Quiz generation progress not found. Please try again later.";
             }
         })->name('quiz.index');
-        Route::get('/create', function () { return Inertia::render('quiz/QuizCreation');})->name('quiz.form');
+        Route::get('/create', function () {
+            return Inertia::render('quiz/QuizCreation');
+        })->name('quiz.form');
         //Get all Quizzes created by the user
         Route::get('/list', [QuizController::class, 'getUserQuizzes'])->name('quiz.getAll');
         //Create the quiz
@@ -60,16 +72,20 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/generate/questions/{linkId}', [QuizController::class, 'generateAllQuestionsForQuiz'])->name('quiz.generateAllQuestionsForQuiz');
         // Get quiz generation progress by linkId
         Route::get('/generate/progress/{linkId}', [QuizController::class, 'getQuizGenerationProgress'])->name('quiz.generationProgress');
-        
+
         //Get quiz questions by linkId 
         Route::post('/questions/{linkId}', [QuizController::class, 'getQuizQuestions'])->name('quiz.getQuestions');
-    
+
+        //submit the quiz for the current user. All questions must be attempted.
+        Route::post('/submit/{linkId}', [QuizController::class, 'submitQuiz'])->name('quiz.submitQuiz');
     });
 
     //Study Buddy routes
     Route::prefix('study-buddy')->group(function () {
         // Route for Study Buddy upload (POST for file/hash upload)
-        Route::get('/upload', function () { return Inertia::render('StudyBuddyUpload'); });
+        Route::get('/', function () {
+            return Inertia::render('StudyBuddy');
+        });
         Route::post('/upload', [StudyBuddyController::class, 'upload'])->name('studybuddy.upload');
         // Start or resume a Study Buddy session for a quiz
         Route::post('/start-session', [StudyBuddyController::class, 'startSession'])->name('studybuddy.startSession');
@@ -79,20 +95,39 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::post('/toggle-mode/{sessionId}', [StudyBuddyController::class, 'toggleMode'])->name('studybuddy.toggleMode');
         // Tag question complexity for the session
         Route::post('/tag-complexity/{sessionId}/{questionId}', [StudyBuddyController::class, 'tagComplexity'])->name('studybuddy.tagComplexity');
+        // Submit an answer for a question in the study buddy session
+        Route::post('/submit-answer/{sessionId}/{questionId}', [StudyBuddyController::class, 'submitAnswer'])->name('studybuddy.checkAnswer');
     });
 
+    Route::prefix('read-buddy')->group(function () {
+        Route::get('/upload', function () {
+            return Inertia::render('ReadBuddy');
+        });
+    });
 
+    Route::prefix('gen-ai')->group(function () {
+        Route::get('/gemini/view', function () {
+            return Inertia::render('GeminiDemo');
+        });
+    });
 
     // Draft routes
     Route::prefix('draft')->group(function () {
         Route::post('/save', [QuestionDraftController::class, 'save']);
         Route::get('/load', [QuestionDraftController::class, 'load']);
     });
+
+    // AI Model Settings
+    Route::prefix('settings')->group(function () {
+        Route::post('/ai-model', [UserAiModelSettingController::class, 'update'])->name('settings.ai-model.update');
+    });
 });
 
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('dashboard', function () {return Inertia::render('dashboard');})->name('dashboard');
+    Route::get('dashboard', function () {
+        return Inertia::render('dashboard');
+    })->name('dashboard');
 });
 
 

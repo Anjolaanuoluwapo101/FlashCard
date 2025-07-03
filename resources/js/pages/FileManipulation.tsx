@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import QuizCreation from '@/components/quiz/quizcreation';
 import QuizAttempt from '@/pages/QuizAttempt';
 import QuizzesList from '@/components/quiz/quizzeslist';
+import axios from 'axios';
 
 interface File {
   id: number;
@@ -175,7 +176,7 @@ export default function FileListAndChunkGeneration() {
       )}
 
       {/* Shows the Quizzes that have been created... */}
-      <QuizzesList/>
+      <QuizzesList />
     </AuthLayout>
   );
 }

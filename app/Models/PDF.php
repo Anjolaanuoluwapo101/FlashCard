@@ -9,6 +9,7 @@ class PDF extends Model
     protected $table = 'pdfs';
 
     protected $fillable = [
+        'user_id',
         'unique_name',
         'original_name',
         'mime_type',

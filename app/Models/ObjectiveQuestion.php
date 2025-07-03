@@ -11,7 +11,6 @@ class ObjectiveQuestion extends Model
         'question',
         'answer',
         'options',
-        'quiz_id', // Added quiz_id
     ];
 
     protected $casts = [
@@ -25,6 +24,6 @@ class ObjectiveQuestion extends Model
 
     public function quiz()
     {
-        return $this->belongsTo(Quiz::class, 'quiz_id');
+        return null;
     }
 }

@@ -1,0 +1,45 @@
+.pdf-reader2-container {
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 2px 16px rgba(0, 0, 0, 0.08);
+    padding: 24px 16px 16px 16px;
+    max-width: 900px;
+    margin: 32px auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 70vh;
+}
+
+.pdf-reader2-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 40px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid #f0f0f0;
+    padding-bottom: 8px;
+    gap: 8px;
+}
+
+.pdf-reader2-viewer-wrapper {
+    flex: 1;
+    overflow-y: hidden;
+    background: #fafbfc;
+    border-radius: 8px;
+    padding: 16px;
+    min-height: 400px;
+}
+
+/* Extensible: Add more styles for toolbar buttons, highlights, etc. */
+
+@media (max-width: 600px) {
+    .pdf-reader2-container {
+        padding: 8px 2px;
+        max-width: 100vw;
+        min-height: 50vh;
+    }
+
+    .pdf-reader2-viewer-wrapper {
+        padding: 4px;
+    }
+}

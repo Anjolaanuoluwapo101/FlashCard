@@ -1,38 +1,42 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Head, useForm } from '@inertiajs/react';
-import { FormEventHandler, useState } from 'react';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AuthLayout from '@/layouts/auth-layout';
-import Questions from '@/components/questions/questions';
+
+type QuestionType = {
+  id: number;
+  question: string;
+  options?: string[];
+  answer?: string;
+};
 
 export default function StudyBuddyUpload() {
+  // File upload form
   const { data, setData, post, processing, errors, reset } = useForm({
     files: [] as File[],
-    file_hashes: '', // comma-separated hashes
+    file_hashes: '',
     title: '',
   });
 
+  // Main state
   const [message, setMessage] = useState('');
   const [quizId, setQuizId] = useState<number | null>(8);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [sessionState, setSessionState] = useState<any>(null);
-  const [step, setStep] = useState<number>(1);
-  const [question, setQuestion] = useState<any>(null);
+  const [question, setQuestion] = useState<QuestionType | null>(null);
   const [questionError, setQuestionError] = useState('');
-  const [loadingSession, setLoadingSession] = useState(false);
-  const [loadingQuestion, setLoadingQuestion] = useState(false);
-  const [currentChunk, setCurrentChunk] = useState<number | null>(null);
-  const [totalChunks, setTotalChunks] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
   const [currentMode, setCurrentMode] = useState<string>('objective');
-  const [questionIndex, setQuestionIndex] = useState<number>(0);
-  const [chunkProgress, setChunkProgress] = useState<any[]>([]);
-  const [complexity, setComplexity] = useState<number | null>(null);
-  const [tagging, setTagging] = useState(false);
+  const [questionIndex, setQuestionIndex] = useState<number>(1);
   const [questionFilter, setQuestionFilter] = useState<'unanswered' | 'answered' | 'all'>('unanswered');
+  const [answer, setAnswer] = useState<string>('');
+  const [answerFeedback, setAnswerFeedback] = useState<any>(null);
+  const [submittingAnswer, setSubmittingAnswer] = useState(false);
 
+  // File type validation
   const allowedTypes = [
     'application/pdf',
     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -40,6 +44,7 @@ export default function StudyBuddyUpload() {
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ];
 
+  // File input handler
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setMessage('');
     if (e.target.files && e.target.files.length > 0) {
@@ -60,7 +65,8 @@ export default function StudyBuddyUpload() {
     }
   };
 
-  const submit: FormEventHandler = (e) => {
+  // File upload/quiz creation
+  const submit: React.FormEventHandler = (e) => {
     e.preventDefault();
     if (data.files.length === 0 && !data.file_hashes.trim()) {
       setMessage('Please select at least one file or enter file hash(es).');
@@ -80,22 +86,19 @@ export default function StudyBuddyUpload() {
         'Content-Type': 'multipart/form-data',
       },
       onSuccess: (resp) => {
-        setMessage('Quiz created. Ready to start Study Buddy session.');
-        // @ts-ignore
         const quiz_id = resp.props?.quiz_id || resp.quiz_id;
         if (quiz_id) setQuizId(quiz_id);
+        setMessage('Quiz created. Ready to start Study Buddy session.');
         reset('files', 'file_hashes', 'title');
       },
-      onError: (error) => {
-        setMessage('An error occurred during upload.');
-      },
+      onError: () => setMessage('An error occurred during upload.'),
     });
   };
 
-  // Start Study Buddy session for quiz
+  // Start session
   const handleStartSession = async () => {
     if (!quizId) return;
-    setLoadingSession(true);
+    setLoading(true);
     setSessionId(null);
     setSessionState(null);
     setQuestion(null);
@@ -108,11 +111,10 @@ export default function StudyBuddyUpload() {
           'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
           'Accept': 'application/json',
         },
-        body: JSON.stringify({ quiz_id: quizId, current_mode: "objective" }),
+        body: JSON.stringify({ quiz_id: quizId, current_mode: currentMode }),
         credentials: 'same-origin',
       });
       const data = await resp.json();
-      console.log('Backend response:', data); // Debug: log backend response
       if (data.session_id) {
         setSessionId(Number(data.session_id));
         setSessionState(data);
@@ -120,106 +122,51 @@ export default function StudyBuddyUpload() {
       } else {
         setMessage('Failed to start session. No session_id returned.');
       }
-    } catch (e) {
+    } catch {
       setMessage('Error starting session.');
     } finally {
-      setLoadingSession(false);
+      setLoading(false);
     }
   };
 
-  // Load first question when sessionId is set
-  React.useEffect(() => {
-    if (sessionId) {
-      fetchPageQuestions(1);
-    }
-  }, [sessionId]);
-
-  // Fetch session progress (for chunk navigation)\
-  //Not in use currently 
-  const fetchSessionProgress = async () => {
+  // Fetch question
+  const fetchPageQuestion = async (step: number) => {
     if (!sessionId) return;
+    setLoading(true);
+    setQuestionError('');
+    setAnswer('');
+    setAnswerFeedback(null);
     try {
-      const resp = await fetch(route('studybuddy.progress', { sessionId }), {
+      const resp = await fetch(route('studybuddy.nextQuestion', { sessionId, step, filter: questionFilter }), {
         method: 'GET',
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin',
       });
-      if (resp.ok) {
-        const data = await resp.json();
-        setCurrentChunk(data.current_chunk);
-        setTotalChunks(data.total_chunks);
-        setChunkProgress(data.chunk_progress || []);
-
-      }
-    } catch { }
-  };
-
-  // Fetch next question for session (auto-advance or by step)
-  const fetchPageQuestions = async (step: number) => {
-    if (!sessionId) return;
-    // Clamp step to at least 1
-    const safeStep = Math.max(1, step);
-    setStep(safeStep);
-    console.log("Fetching in the question: " + safeStep);
-    setLoadingQuestion(true);
-    setQuestionError('');
-    setTagging(false);
-    try {
-      const resp2 = await fetch(route('studybuddy.nextQuestion', { sessionId, step: safeStep, filter: questionFilter }),{
-        method: 'GET',
-        headers: { 'Accept': 'application/json' },
-        credentials: 'same-origin'
-      });
-      if (resp2.status === 404) {
+      if (resp.status === 404) {
         setQuestionError('No more questions. You have completed all chunks!');
-        fetchSessionProgress(); 
       } else {
-        const data = await resp2.json();
+        const data = await resp.json();
         setQuestion(data.question);
         setSessionState((prev: any) => ({ ...prev, ...data }));
-        setCurrentChunk(data.chunk_index + 1); // 1-based for UI
         setCurrentMode(data.mode);
-        setQuestionIndex(safeStep); // update for navigation
-        fetchSessionProgress();
+        setQuestionIndex(step);
       }
     } catch (e) {
-      setQuestionError('Error fetching next question: ' + String(e));
+      setQuestionError('Error fetching question: ' + String(e));
     } finally {
-      setLoadingQuestion(false);
+      setLoading(false);
     }
   };
 
-  // Tag question complexity
-  const handleTagComplexity = async (level: number) => {
-    if (!sessionId || !question?.id) return;
-    setTagging(true);
-    try {
-      const resp = await fetch(route('studybuddy.tagComplexity', { sessionId, questionId: question.id }), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({ complexity: level }),
-        credentials: 'same-origin',
-      });
-      if (resp.ok) {
-        setComplexity(level);
-        setMessage('Complexity tagged!');
-      }
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
-      // setMessage('Error tagging complexity.');
-    } finally {
-      setTagging(false);
-    }
-  };
+  // On session start, fetch first question
+  useEffect(() => {
+    if (sessionId) fetchPageQuestion(1);
+  }, [sessionId]);
 
-  // Toggle mode (objective/theory)
+  // Toggle mode
   const handleToggleMode = async () => {
     if (!sessionId) return;
-    setLoadingSession(true);
+    setLoading(true);
     try {
       const resp = await fetch(route('studybuddy.toggleMode', { sessionId }), {
         method: 'POST',
@@ -234,19 +181,117 @@ export default function StudyBuddyUpload() {
         const data = await resp.json();
         setCurrentMode(data.current_mode);
         setMessage('Mode toggled.');
-        // setQuestion(null);
         setQuestionError('');
       }
     } catch {
       setMessage('Error toggling mode.');
     } finally {
-      setLoadingSession(false);
+      setLoading(false);
     }
+  };
+
+  // Submit/check answer
+  const handleCheckAnswer = async () => {
+    if (!sessionId || !question) return;
+    setSubmittingAnswer(true);
+    setAnswerFeedback(null);
+    try {
+      const resp = await fetch(`/study-buddy/submit-answer/${sessionId}/${question.id}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({ answer }),
+        credentials: 'same-origin',
+      });
+      const data = await resp.json();
+      setAnswerFeedback(data);
+    } catch {
+      setAnswerFeedback({ error: 'Error submitting answer.' });
+    } finally {
+      setSubmittingAnswer(false);
+    }
+  };
+
+  // Render answer input
+  const renderAnswerInput = () => {
+    if (!question) return null;
+    if (question.options) {
+      // Objective
+      return (
+        <div className="mb-2">
+          {question.options.map((opt: string, idx: number) => (
+            <label key={idx} className="block">
+              <input
+                type="radio"
+                name="answer"
+                value={opt}
+                checked={answer === opt}
+                onChange={() => setAnswer(opt)}
+                disabled={!!answerFeedback}
+              />{' '}
+              {opt}
+            </label>
+          ))}
+        </div>
+      );
+    } else {
+      // Theory
+      return (
+        <textarea
+          className="w-full border rounded p-2 mb-2"
+          rows={4}
+          value={answer}
+          onChange={e => setAnswer(e.target.value)}
+          disabled={!!answerFeedback}
+        />
+      );
+    }
+  };
+
+  // Render answer feedback
+  const renderAnswerFeedback = () => {
+    if (!answerFeedback) return null;
+    if (answerFeedback.error) {
+      return <div className="text-red-600">{answerFeedback.error}</div>;
+    }
+    return (
+      <div className="mt-2 p-2 border rounded bg-gray-50">
+        {answerFeedback.verdict && (
+          <div>
+            <b>Result:</b> {answerFeedback.verdict}
+          </div>
+        )}
+        {answerFeedback.similarity !== undefined && (
+          <div>
+            <b>Similarity:</b> {answerFeedback.similarity}%
+          </div>
+        )}
+        {answerFeedback.isCorrect !== undefined && (
+          <div>
+            <b>Correct:</b> {answerFeedback.isCorrect ? 'Yes' : 'No'}
+          </div>
+        )}
+        {answerFeedback.aiFeedback && (
+          <div>
+            <b>AI Feedback:</b> {answerFeedback.aiFeedback}
+          </div>
+        )}
+        {answerFeedback.correct_answer && (
+          <div>
+            <b>Correct Answer:</b> {answerFeedback.correct_answer}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
     <AuthLayout title="Study Buddy Upload" description="Upload files or enter file hashes to start a Study Buddy session">
       <Head title="Study Buddy Upload" />
+      {/* File upload form */}
       <form onSubmit={submit} className="flex flex-col gap-6" encType="multipart/form-data">
         <div className="grid gap-2">
           <Label htmlFor="files">Select Files</Label>
@@ -293,20 +338,18 @@ export default function StudyBuddyUpload() {
         {message && <p className="text-green-600">{message}</p>}
       </form>
 
-      {/* After quiz creation, show Start Session button */}
+      {/* Start session button */}
       {!sessionId && (
         <div className="mt-6">
-          <Button onClick={handleStartSession} disabled={loadingSession}>
-            {loadingSession ? 'Starting Session...' : 'Start Study Buddy Session'}
+          <Button onClick={handleStartSession} disabled={loading}>
+            {loading ? 'Starting Session...' : 'Start Study Buddy Session'}
           </Button>
         </div>
       )}
 
-      {/* After session start, show session state and Next Question button */}
+      {/* Session and question UI */}
       {sessionId && (
         <div className="mt-8 p-4 border rounded bg-gray-50">
-          {/* <h2 className="font-bold mb-2">Session State</h2>
-          <pre className="text-xs bg-white p-2 rounded border mb-2 overflow-x-auto">{JSON.stringify(sessionState, null, 2)}</pre> */}
           {/* Filter Toggle UI */}
           <div className="mb-4 flex gap-4 items-center">
             <span className="font-semibold">Show:</span>
@@ -320,46 +363,39 @@ export default function StudyBuddyUpload() {
               <input type="radio" name="questionFilter" value="all" checked={questionFilter === 'all'} onChange={() => setQuestionFilter('all')} /> All
             </label>
           </div>
-          {/* Progress and chunk navigation */}
-          <div className="mb-2">
-            {currentChunk && totalChunks && (
-              <span className="font-semibold">Part {currentChunk} of {totalChunks}</span>
-            )}
-            {chunkProgress && chunkProgress.length > 0 && (
-              <span className="ml-4 text-xs">Progress: {chunkProgress.map((c, i) => `Chunk ${i + 1}: ${c.questions_generated ? 'Ready' : 'Pending'}`).join(' | ')}</span>
-            )}
-          </div>
           <div className="flex gap-2 mb-2">
-            
-            <Button onClick={handleToggleMode} variant="secondary" disabled={loadingSession}>
+            <Button onClick={handleToggleMode} variant="secondary" disabled={loading}>
               Toggle Mode ({currentMode})
             </Button>
           </div>
           {questionError && <p className="text-red-600 mt-2">{questionError}</p>}
           {question && (
             <div className="mt-4 p-3 border rounded bg-white">
-              <h3 className="font-semibold">Question</h3>
-              {/* Render Questions component here */}
-              <Questions
-                ObjectiveQuestions={question && question.options ? [question] : []}
-                TheoryQuestions={question && !question.options ? [question] : []}
-                loading={loadingQuestion}
-                page={questionIndex}
-                totalQuestions={1}
-                hasNextPage={true}
-                hasPrevPage={questionIndex > 0}
-                fetchPageQuestions={fetchPageQuestions}
-                quizData={sessionState && sessionState.quiz ? sessionState.quiz : false}
-              />
-              {/* Complexity Tagging UI */}
-              <div className="mt-2 flex gap-2 items-center">
-                <span>Tag Complexity:</span>
-                {[1, 2, 3].map(level => (
-                  <Button key={level} size="sm" variant={complexity === level ? 'default' : 'outline'} disabled={tagging} onClick={() => handleTagComplexity(level)}>
-                    {level}
-                  </Button>
-                ))}
-                {complexity && <span className="ml-2 text-green-600">Tagged: {complexity}</span>}
+              <h3 className="font-semibold mb-2">Question</h3>
+              <div className="mb-2">{question.question}</div>
+              {renderAnswerInput()}
+              <Button
+                onClick={handleCheckAnswer}
+                disabled={submittingAnswer || !answer || !!answerFeedback}
+              >
+                {submittingAnswer ? 'Checking...' : 'Check Answer'}
+              </Button>
+              {renderAnswerFeedback()}
+              <div className="mt-4 flex gap-2">
+                <Button
+                  onClick={() => fetchPageQuestion(Math.max(1, questionIndex - 1))}
+                  disabled={questionIndex <= 1 || loading}
+                  variant="outline"
+                >
+                  Previous
+                </Button>
+                <Button
+                  onClick={() => fetchPageQuestion(questionIndex + 1)}
+                  disabled={loading}
+                  variant="outline"
+                >
+                  Next
+                </Button>
               </div>
             </div>
           )}

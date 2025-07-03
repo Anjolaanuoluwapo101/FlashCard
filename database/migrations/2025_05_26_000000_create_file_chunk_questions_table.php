@@ -1,4 +1,5 @@
 <?php
+
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -14,7 +15,7 @@ return new class extends Migration {
             $table->unsignedBigInteger('start_position');
             $table->unsignedBigInteger('stop_position');
             // $table->json('questions');
-            $table->string('format'); // 'objective' or 'theory'
+            // $table->string('format'); // 'objective' or 'theory'
             $table->timestamps();
             $table->unsignedBigInteger('user_id')->nullable()->after('file_id');
             $table->foreign('user_id')->references('id')->on('users')->onDelete('set null');

@@ -56,9 +56,10 @@ class FileHandler extends Controller
         $this->fileModelFinder = $fileModelFinder;
     }
 
-    public function upload(FileUploadRequest $request): JsonResponse
+    public function upload(FileUploadRequest $request): JsonResponse|int
     {
         $user = $request->user();
+
         // Confirm if files were uploaded
         $files = $request->allFiles()['files'];
         if (empty($files)) {
@@ -73,10 +74,10 @@ class FileHandler extends Controller
             $metadataHash = md5($file->getSize() . $file->getMimeType() . $fileContentHash);
 
             $extension = strtolower($file->getClientOriginalExtension());
-            $results[$index]['file_type'] += $extension; // Add file type to results
+            $results[$index]['file_type'] = $extension; // Add file type to results
 
             // Check if file already processed
-            try{
+            try {
                 switch ($extension) {
                     case 'pdf':
                         $existing = PDF::where('hash', $metadataHash)->first();
@@ -85,6 +86,7 @@ class FileHandler extends Controller
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
                                 'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                'existing' => $existing,
                             ];
                             // Check if there are chunks available
                             $this->chunk = $this->textFileChunkReader->readChunk($existing);
@@ -109,6 +111,7 @@ class FileHandler extends Controller
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
                                 'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                'existing' => $existing,
                             ];
                             continue 2;
                         }
@@ -120,6 +123,7 @@ class FileHandler extends Controller
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
                                 'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                'existing' => $existing,
                             ];
                             continue 2;
                         }
@@ -131,6 +135,7 @@ class FileHandler extends Controller
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
                                 'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                'existing' => $existing,
                             ];
                             continue 2;
                         }
@@ -142,6 +147,7 @@ class FileHandler extends Controller
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
                                 'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                'existing' => $existing,
                             ];
                             continue 2;
                         }
@@ -161,7 +167,7 @@ class FileHandler extends Controller
             }
 
             $tempPath = $file->getPathname();
-            
+
 
             try {
                 switch ($extension) {
@@ -170,7 +176,7 @@ class FileHandler extends Controller
                         $uniqueName = Str::uuid()->toString() . '.txt';
                         $textFilePath = 'processed_texts/' . $uniqueName;
                         Storage::disk('local')->put($textFilePath, $text);
-                        PDF::create([
+                        $existing = PDF::create([
                             'user_id' => $user->id,
                             'unique_name' => $uniqueName,
                             'original_name' => $file->getClientOriginalName(),
@@ -184,7 +190,8 @@ class FileHandler extends Controller
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
-                        ]; 
+                            'existing' => $existing,
+                        ];
                         Storage::disk('local')->delete($tempPath);
                         break;
                     case 'pptx':
@@ -192,7 +199,7 @@ class FileHandler extends Controller
                         $uniqueName = Str::uuid()->toString() . '.txt';
                         $textFilePath = 'processed_texts/' . $uniqueName;
                         Storage::disk('local')->put($textFilePath, $text);
-                        PPTX::create([
+                        $existing = PPTX::create([
                             'user_id' => $user->id,
                             'unique_name' => $uniqueName,
                             'original_name' => $file->getClientOriginalName(),
@@ -206,21 +213,23 @@ class FileHandler extends Controller
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
-                        ]; 
+                            'existing' => $existing,
+
+                        ];
                         Storage::disk('local')->delete($tempPath);
                         break;
                     case 'ppt':
                         $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'PPT file processing not implemented yet.',
-                        ]; 
+                        ];
                         Storage::delete($tempPath);
                         break;
                     case 'doc':
                         $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'DOC file processing not implemented yet.',
-                        ]; 
+                        ];
                         Storage::delete($tempPath);
                         break;
                     case 'docx':
@@ -228,7 +237,7 @@ class FileHandler extends Controller
                         $uniqueName = Str::uuid()->toString() . '.txt';
                         $textFilePath = 'processed_texts/' . $uniqueName;
                         Storage::disk('local')->put($textFilePath, $text);
-                        DOCX::create([
+                        $existing = DOCX::create([
                             'user_id' => $user->id,
                             'unique_name' => $uniqueName,
                             'original_name' => $file->getClientOriginalName(),
@@ -242,14 +251,15 @@ class FileHandler extends Controller
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
-                        ]; 
+                            'existing' => $existing,
+                        ];
                         Storage::disk('local')->delete($tempPath);
                         break;
                     default:
                         $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File type processing not implemented yet.',
-                        ]; 
+                        ];
                         Storage::delete($tempPath);
                         break;
                 }
@@ -260,7 +270,6 @@ class FileHandler extends Controller
                     'message' => 'Error processing file: ' . $e->getMessage(),
                 ];
             }
-
         }
 
         return response()->json(['results' => $results]);
@@ -300,7 +309,7 @@ class FileHandler extends Controller
     //     ],200);
     // }
 
-    
+
     // List all uploaded files by the authenticated user
     public function listUserFiles(Request $request)
     {
@@ -360,7 +369,7 @@ class FileHandler extends Controller
 
         // Use the service method for chunking
         $chunks = $this->chunkQuestionGenerator->generateAllChunksForFile($fileModel, 1000);
-        if($chunks == []){
+        if ($chunks == []) {
             return response()->json(['message' => 'No More Chunks'], 404);
         }
 

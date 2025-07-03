@@ -100,53 +100,15 @@ class ChunkQuestionGeneratorService
         $format = strtolower($format);
 
         try {
-            // Check for existing questions for this chunk and quiz
-            $hasObjective = ObjectiveQuestion::where('file_chunk_question_id', $chunkRecord->id)
-                ->where(function ($q) use ($quizId) {
-                    $q->where('quiz_id', $quizId)->orWhereNull('quiz_id');
-                })
-                ->exists();
-            $hasTheory = TheoryQuestion::where('file_chunk_question_id', $chunkRecord->id)
-                ->where(function ($q) use ($quizId) {
-                    $q->where('quiz_id', $quizId)->orWhereNull('quiz_id');
-                })
-                ->exists();
-
-            //When a quiz is deleted, all questions whether theory or objective have their quiz_id set to null
-            //This checks if there are any questions(generated for that particular chunk) with a null quiz_id and rebinds them to this quiz
-            // Rebind questions with quiz_id null to this quiz if found
-            if ($format === 'objective') {
-                $unbound = ObjectiveQuestion::where('file_chunk_question_id', $chunkRecord->id)
-                    ->whereNull('quiz_id')->get();
-
-                foreach ($unbound as $q) {
-                    $q->quiz_id = $quizId;
-                    $q->save();
-                }
-
-                //check if unbound questions exist
-                if (!$unbound->isEmpty()) {
-                    return $chunkRecord;
-                }
-            } elseif ($format === 'theory') {
-                $unbound = TheoryQuestion::where('file_chunk_question_id', $chunkRecord->id)
-                    ->whereNull('quiz_id')->get();
-                foreach ($unbound as $q) {
-                    $q->quiz_id = $quizId;
-                    $q->save();
-                }
-
-                //check if unbound questions exist
-                if (!$unbound->isEmpty()) {
-                    return $chunkRecord;
-                }
-            }
+            // Check for existing questions for this chunk
+            $hasObjective = ObjectiveQuestion::where('file_chunk_question_id', $chunkRecord->id)->exists();
+            $hasTheory = TheoryQuestion::where('file_chunk_question_id', $chunkRecord->id)->exists();
 
             // Obtain the file model from the chunk record
             $fileModel = app($chunkRecord->file_type)::find($chunkRecord->file_id);
             $chunkSize = $chunkRecord->stop_position - $chunkRecord->start_position;
 
-            // Only generate if missing (no questions for this chunk and quiz)
+            // Only generate if missing (no questions for this chunk at all)
             if ($format === 'objective' && !$hasObjective) {
                 $chunkText = $this->chunkReader->readChunk($fileModel, $chunkSize, $chunkRecord->start_position);
                 $questions = $this->metaAI->generateObjectiveQuestionsFromText($chunkText);
@@ -156,7 +118,6 @@ class ChunkQuestionGeneratorService
                         'question' => $q['question'],
                         'answer' => $q['answer'],
                         'options' => $q['options'],
-                        'quiz_id' => $quizId,
                     ]);
                 }
             } elseif ($format === 'theory' && !$hasTheory) {
@@ -167,7 +128,6 @@ class ChunkQuestionGeneratorService
                         'file_chunk_question_id' => $chunkRecord->id,
                         'question' => $q['question'],
                         'answer' => $q['answer'],
-                        'quiz_id' => $quizId,
                     ]);
                 }
             }
@@ -188,7 +148,7 @@ class ChunkQuestionGeneratorService
      */
     public function generateAllChunksForFile(Model $fileModel, int $chunkSize = 1000): array
     {
-        try{
+        try {
             // Reset position to 0 to start chunking from beginning
             $fileModel->position = 0;
             $fileModel->save();
@@ -206,7 +166,7 @@ class ChunkQuestionGeneratorService
                 $fileModel->save();
             }
             return $chunks;
-        }catch(\Exception $e){
+        } catch (\Exception $e) {
             Log::error("Error at generateAllChunksForFile: " . $e->getMessage());
             return [];
         }

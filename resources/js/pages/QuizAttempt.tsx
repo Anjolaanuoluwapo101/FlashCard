@@ -44,16 +44,11 @@ export default function QuizAttempt({ linkId, passcode }: QuizAttemptProps) {
   const [loading, setLoading] = useState(false);
   const [inputPasscode, setInputPasscode] = useState(passcode || '');
   const [attempted, setAttempted] = useState(0);
-  //quizData stores all the data related to the quiz attempt, such as user progress, scores, etc.
-  // Expected format 
-  // id	3
-  // title	"Test Quiz"
-  // description	"A quiz created by Admin"
-  // link_id	"e728b32b-375b-4f93-b7cc-fc43bd845e35"
-  // question_format	"theory"
-  // time_limit	10000
-  // start_time	"2025-06-04 08:22:48"
-  // end_time	"2025-06-11 07:02:48"
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitMessage, setSubmitMessage] = useState('');
+
+
   const [quizData, setQuizData] = useState<{
     id: number;
     title: string;
@@ -119,11 +114,48 @@ export default function QuizAttempt({ linkId, passcode }: QuizAttemptProps) {
     }
   };
 
+  // can submit only if all questions are attempted and not already submitted
+  // const canSubmit =
+  //   attempted === totalQuestions &&
+  //   totalQuestions > 0 &&
+  //   !isSubmitted &&
+  //   !loading;
+
+  const canSubmit = true;
+
+  // Submit quiz handler
+  const handleSubmitQuiz = async () => {
+    setIsSubmitting(true);
+    setSubmitMessage('');
+    try {
+      const response = await fetch(`/quiz/submit/${linkId}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+        },
+        credentials: 'include',
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setIsSubmitted(true);
+        setSubmitMessage(data.message || 'Quiz submitted successfully!');
+      } else {
+        setSubmitMessage(data.message || 'Submission failed.');
+      }
+    } catch (error) {
+      setSubmitMessage('Error submitting quiz.');
+    }
+    setIsSubmitting(false);
+  };
+
   return (
     <AuthLayout title="Quiz Attempt" description="Attempt quiz questions one by one">
       <Head title="Quiz Attempt" />
       <div className="max-w-3xl mx-auto space-y-4">
         {message && <p className="text-red-600">{message}</p>}
+        {submitMessage && <p className="text-green-600">{submitMessage}</p>}
         {chunk && (
           <>
             <h2 className="text-lg font-semibold">Page {page} of {totalPages}</h2>
@@ -132,6 +164,16 @@ export default function QuizAttempt({ linkId, passcode }: QuizAttemptProps) {
             ) : (
               <Questions TheoryQuestions={chunk.questions as TheoryQuestion[]} page={page} totalQuestions={totalQuestions} hasNextPage={hasNextPage} hasPrevPage={hasPrevPage} fetchPageQuestions={fetchPageQuestions} quizData={quizData} loading={loading} />
             )}
+            {/* Submit Quiz Button */}
+            <div className="mt-6 flex justify-end">
+              <Button
+                onClick={handleSubmitQuiz}
+                disabled={!canSubmit || isSubmitting}
+                className="bg-green-600 hover:bg-green-700 text-white font-bold px-6 py-2 rounded disabled:opacity-50"
+              >
+                {isSubmitting ? 'Submitting...' : isSubmitted ? 'Submitted' : 'Submit Quiz'}
+              </Button>
+            </div>
           </>
         )}
       </div>

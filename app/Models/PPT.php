@@ -9,6 +9,7 @@ class PPT extends Model
     protected $table = 'ppts';
 
     protected $fillable = [
+        'user_id',
         'unique_name',
         'original_name',
         'mime_type',
