@@ -1,134 +1,3 @@
-// import React, { useState, ReactNode } from 'react';
-// import {
-//     GoogleGenAI, // Main SDK class for Gemini API
-//     createUserContent, // Helper to build multi-modal prompt content
-//     createPartFromUri, // Helper to reference uploaded files in prompt
-// } from '@google/genai';
-
-// // Props for the GeminiAPI component
-// interface GeminiAPIProps {
-//     apiKey: string; // Gemini API key
-//     prompt: string; // User's text prompt
-//     images?: File[]; // Optional: array of images (File objects from input)
-//     onResult?: (result: string) => void; // Optional: callback for result
-//     children?: (args: {
-//         result: string;
-//         loading: boolean;
-//         error: string | null;
-//         sendPrompt: (customPrompt?: string, images?: File[]) => void;
-//     }) => ReactNode;
-// }
-
-// // Helper: Convert a File to a base64 string (for inline image data)
-// function fileToBase64(file: File): Promise<string> {
-//     return new Promise((resolve, reject) => {
-//         const reader = new FileReader();
-//         reader.onload = () => resolve((reader.result as string).split(',')[1]); // Remove data:...;base64,
-//         reader.onerror = reject;
-//         reader.readAsDataURL(file);
-//     });
-// }
-
-// /**
-//  * GeminiAPI React component
-//  * Supports text and multi-modal (image+text) prompts using the Gemini API.
-//  * - Uploads the first image (if any) to the Gemini API and references it in the prompt.
-//  * - Inlines any additional images as base64 data in the prompt.
-//  * - Uses the official SDK for all API calls.
-//  */
-// export default function GeminiAPI({ apiKey, prompt, images = [], onResult, children }: GeminiAPIProps) {
-//     const [result, setResult] = useState(''); // Stores the AI's response
-//     const [loading, setLoading] = useState(false); // Loading state
-//     const [error, setError] = useState<string | null>(null); // Error state
-
-//     /**
-//      * Sends a prompt (and optional images) to the Gemini API.
-//      * @param customPrompt Optional override for the prompt
-//      * @param customImages Optional override for the images array
-//      */
-//     const sendPrompt = async (
-//         customPrompt?: string,
-//         customImages?: File[]
-//     ) => {
-//         setLoading(true);
-//         setError(null);
-//         setResult('');
-//         try {
-//             // Initialize Gemini API client
-//             const ai = new GoogleGenAI({ apiKey });
-//             // Use custom images if provided, else use prop
-//             const imgs = customImages !== undefined ? customImages : images;
-//             // Default: just send the prompt as text
-//             let contents: any = customPrompt || prompt;
-//             // If images are provided, build a multi-modal prompt
-//             if (imgs && imgs.length > 0) {
-//                 // 'parts' will hold the prompt and all image parts
-//                 const parts: any[] = [customPrompt || prompt];
-//                 for (let i = 0; i < imgs.length; i++) {
-//                     const file = imgs[i];
-//                     if (file && file.type.startsWith('image/')) {
-//                         if (i === 0) {
-//                             // Upload the first image to Gemini API (returns a URI)
-//                             const uploadedFile = await ai.files.upload({
-//                                 file,
-//                                 config: { mimeType: file.type },
-//                             });
-//                             // Reference the uploaded image in the prompt
-//                             parts.push(createPartFromUri(uploadedFile.uri, uploadedFile.mimeType));
-//                         } else {
-//                             // Inline all other images as base64 data
-//                             const base64 = await fileToBase64(file);
-//                             parts.push({
-//                                 inlineData: {
-//                                     mimeType: file.type,
-//                                     data: base64,
-//                                 },
-//                             });
-//                         }
-//                     }
-//                 }
-//                 // Build the multi-modal prompt using all parts
-//                 contents = createUserContent(parts);
-//             }
-//             // Call Gemini API with the constructed prompt
-//             const response = await ai.models.generateContent({
-//                 model: 'gemini-2.5-flash', // Use the latest Gemini model
-//                 contents,
-//                 config: {
-//                     thinkingConfig: {
-//                         thinkingBudget: 0, // Disable 'thinking' for speed/cost
-//                     },
-//                 },
-//             });
-//             // Get the AI's response text
-//             const text = response.text;
-//             setResult(text);
-//             if (onResult) onResult(text);
-//         } catch (e: any) {
-//             // Handle errors (network, API, etc)
-//             setError(e.message || 'Unknown error');
-//         } finally {
-//             setLoading(false);
-//         }
-//     };
-
-//     // If using the render prop pattern, provide all state and sendPrompt
-//     if (typeof children === 'function') {
-//         return children({ result, loading, error, sendPrompt });
-//     }
-
-//     // Default UI: button to send, and show result/error
-//     return (
-//         <div>
-//             <button onClick={() => sendPrompt()} disabled={loading || !apiKey || !prompt}>
-//                 {loading ? 'Loading...' : 'Ask Gemini'}
-//             </button>
-//             {error && <div style={{ color: 'red' }}>{error}</div>}
-//             {result && <div style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>{result}</div>}
-//         </div>
-//     );
-// }
-
 import React, { useState, ReactNode } from 'react';
 import {
     GoogleGenAI, // Main SDK class for Gemini API
@@ -171,8 +40,9 @@ export default function GeminiAPI({ apiKey, prompt, images = [], onResult, child
     const [result, setResult] = useState(''); // Stores the AI's response
     const [loading, setLoading] = useState(false); // Loading state
     const [error, setError] = useState<string | null>(null); // Error state
-    const [cacheId, setCacheId] = useState<string | null>(null); // Context cache ID
-    const [cacheActive, setCacheActive] = useState(false); // Is context caching active?
+    // Multiple caches support
+    const [cacheList, setCacheList] = useState<{ id: string; label: string }[]>([]); // All created caches
+    const [activeCacheId, setActiveCacheId] = useState<string | null>(null); // Selected cache
     const [cacheLoading, setCacheLoading] = useState(false); // Loading state for cache
     const [cacheMsg, setCacheMsg] = useState<string>(''); // Cache status message
 
@@ -216,19 +86,18 @@ export default function GeminiAPI({ apiKey, prompt, images = [], onResult, child
                 }
                 contents = createUserContent(parts);
             }
-            // If context caching is active, add cachedContent to config
+            // If a cache is selected, add it to config
             const config: any = {
-                thinkingConfig: { thinkingBudget: 0 },
+                // thinkingConfig: { thinkingBudget: 0 },
             };
-            if (cacheActive && cacheId) {
-                config.cachedContent = cacheId;
+            if (activeCacheId) {
+                config.cachedContent = activeCacheId;
             }
             const response = await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
+                model: 'models/gemini-1.5-flash-002',
                 contents,
                 config,
             });
-
             const text: string = response.text ? response.text : '';
             setResult(text);
             if (onResult) onResult(text);
@@ -239,28 +108,35 @@ export default function GeminiAPI({ apiKey, prompt, images = [], onResult, child
         }
     };
 
-    // Handler to activate context caching (text only for demo, can add file input)
+    // Handler to add a new cache (text and/or file)
     const handleActivateCache = async () => {
         setCacheLoading(true);
         setCacheMsg('Creating context cache...');
         try {
-            console.log("prompt: " + prompt)
-            // For demo: cache the current prompt as context
-            const id = await createGeminiContextCache({ apiKey, text: prompt });
-            setCacheId(id);
-            setCacheActive(true);
-            setCacheMsg('Context cache activated!');
+            let fileToCache: File | undefined = undefined;
+            if (images && images.length > 0) {
+                fileToCache = images[0];
+            }
+            const id = await createGeminiContextCache({ apiKey, text: prompt, file: fileToCache });
+            // Add new cache to list, label with first 30 chars of prompt
+            setCacheList(prev => [...prev, { id, label: prompt.slice(0, 30) + (prompt.length > 30 ? '...' : '') }]);
+            setCacheMsg('Context cache added!');
         } catch (e: any) {
             setCacheMsg('Failed to create cache: ' + (e.message || 'Unknown error'));
         } finally {
             setCacheLoading(false);
         }
     };
-    // Handler to clear/reset context cache
+    // Handler to clear all caches
     const handleClearCache = () => {
-        setCacheId(null);
-        setCacheActive(false);
-        setCacheMsg('Context cache cleared.');
+        setCacheList([]);
+        setActiveCacheId(null);
+        setCacheMsg('All context caches cleared.');
+    };
+    // Handler to remove a single cache
+    const handleRemoveCache = (id: string) => {
+        setCacheList(list => list.filter(c => c.id !== id));
+        if (activeCacheId === id) setActiveCacheId(null);
     };
 
     // If using the render prop pattern, provide all state and sendPrompt
@@ -272,14 +148,38 @@ export default function GeminiAPI({ apiKey, prompt, images = [], onResult, child
     return (
         <div>
             <div style={{ marginBottom: 12 }}>
-                <button onClick={handleActivateCache} disabled={cacheLoading || cacheActive || !apiKey || !prompt}>
-                    {cacheLoading ? 'Activating...' : cacheActive ? 'Context Active' : 'Activate Context Cache'}
+                <button onClick={handleActivateCache} disabled={cacheLoading || !apiKey || !prompt}>
+                    {cacheLoading ? 'Adding...' : 'Add Context Cache'}
                 </button>
-                <button onClick={handleClearCache} disabled={!cacheActive} style={{ marginLeft: 8 }}>
-                    Reset Context Cache
+                <button onClick={handleClearCache} disabled={cacheList.length === 0} style={{ marginLeft: 8 }}>
+                    Clear All Caches
                 </button>
-                {cacheMsg && <div style={{ color: cacheActive ? 'green' : 'red', marginTop: 4 }}>{cacheMsg}</div>}
+                {cacheMsg && <div style={{ color: 'green', marginTop: 4 }}>{cacheMsg}</div>}
             </div>
+            {/* List and select caches */}
+            {cacheList.length > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                    <b>Context Caches:</b>
+                    <ul style={{ paddingLeft: 16 }}>
+                        {cacheList.map(cache => (
+                            <li key={cache.id} style={{ marginBottom: 4 }}>
+                                <label>
+                                    <input
+                                        type="radio"
+                                        checked={activeCacheId === cache.id}
+                                        onChange={() => setActiveCacheId(cache.id)}
+                                        style={{ marginRight: 4 }}
+                                    />
+                                    {cache.label}
+                                </label>
+                                <button onClick={() => handleRemoveCache(cache.id)} style={{ marginLeft: 8 }}>
+                                    Remove
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
             <button onClick={() => sendPrompt()} disabled={loading || !apiKey || !prompt}>
                 {loading ? 'Loading...' : 'Ask Gemini'}
             </button>
@@ -321,11 +221,13 @@ export async function createGeminiContextCache({
     }
     if (parts.length === 0) throw new Error('Must provide file or text for context cache');
     // Create a cache with the provided parts and system instruction
+    const ttl = `${2000 * 3600}s`; // Roughly 2 Months in seconds
     const cache = await ai.caches.create({
         model: modelName,
         config: {
             contents: createUserContent(parts),
             systemInstruction,
+            ttl
         },
     });
     return cache.name; // cacheId to use in generateContent

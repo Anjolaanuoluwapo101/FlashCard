@@ -4,10 +4,10 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 use App\Http\Controllers\FileHandler;
 use App\Http\Controllers\QuizController;
-use App\Services\MetaAIService;
 use Inertia\Inertia;
 use App\Http\Controllers\QuestionDraftController;
 use App\Http\Controllers\StudyBuddyController;
+use App\Http\Controllers\ReadBuddyController;
 use App\Models\Quiz;
 use App\Http\Controllers\UserAiModelSettingController;
 
@@ -100,9 +100,12 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     });
 
     Route::prefix('read-buddy')->group(function () {
-        Route::get('/upload', function () {
+        Route::get('/', function () {
             return Inertia::render('ReadBuddy');
         });
+        // Add these API endpoints for notes
+        Route::post('/notes', [ReadBuddyController::class, 'saveNotes']);
+        Route::get('/notes/{pdf_key}', [ReadBuddyController::class, 'loadNotes']);
     });
 
     Route::prefix('gen-ai')->group(function () {

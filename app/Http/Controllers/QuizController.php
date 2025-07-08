@@ -130,11 +130,11 @@ class QuizController extends Controller
             return response()->json(['message' => 'No chunks in quiz'], 404);
         }
 
-        $page = max(1, (int) $request->input('page', 1));
+        $page = max(1, (int) $request->input('page', 1)); //defaults to first page
         $perPage = (int) $request->input('per_page', 5); // default 5 questions per page
         $offset = ($page - 1) * $perPage;
 
-        // Fetch questions by chunk_ids, not quiz_id, to avoid duplication and support deduped questions
+        // Fetch questions by chunk_ids
         if ($format === 'objective') {
             $query = ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds)->orderBy('id');
             $totalQuestions = $query->count();

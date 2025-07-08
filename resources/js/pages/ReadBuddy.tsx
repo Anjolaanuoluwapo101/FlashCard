@@ -1,8 +1,7 @@
-import PdfReactPdf from '@/components/pdf/PDFReader';
 // Import React useState hook for managing component state
 import { useState } from 'react';
 // Import the PDFReader2 component to display PDF files with enhanced features
-import PDFReader from '@/components/pdf/PDFReader2';
+import PDFReader from '@/components/pdf/PDFReader';
 
 //create a component 
 

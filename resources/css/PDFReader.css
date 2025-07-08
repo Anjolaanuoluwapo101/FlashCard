@@ -11,3 +11,102 @@
 .textLayer {
     pointer-events: none;
 }
+
+/* PDFReader2 main layout */
+.pdfreader2-root {
+    display: flex;
+    width: 100vw;
+    height: 100vh;
+    min-height: 0;
+}
+
+/* Sidebar styles */
+.pdfreader2-sidebar {
+    width: 320px;
+    min-width: 200px;
+    max-width: 400px;
+    border-right: 1px solid #ccc;
+    background: #fafafa;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+}
+
+.pdfreader2-sidebar-title {
+    margin: 0 0 16px 0;
+    font-weight: 600;
+}
+
+.pdfreader2-notes-list {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.pdfreader2-note-empty {
+    color: #888;
+}
+
+.pdfreader2-note {
+    margin-bottom: 16px;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #eee;
+    border-radius: 6px;
+}
+
+.pdfreader2-note blockquote {
+    margin: 0;
+    font-size: 13px;
+    color: #555;
+    border-left: 3px solid #007bff;
+    padding-left: 10px;
+}
+
+.pdfreader2-note-content {
+    font-size: 15px;
+    margin-top: 8px;
+}
+
+/* PDF viewer area */
+.pdfreader2-viewer-area {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    background: #222;
+    position: relative;
+}
+
+/* Highlight button and popup */
+.pdfreader2-highlight-btn {
+    position: absolute;
+    z-index: 998;
+}
+
+.pdfreader2-highlight-popup {
+    position: absolute;
+    z-index: 999;
+    background: #ffffff;
+    border: 1px solid #ccc;
+    padding: 8px;
+}
+
+.pdfreader2-selected-root {
+    display: flex;
+    flex-direction: column;
+}
+
+/* Selected text display */
+.pdfreader2-selected-element {
+    position: relative;
+    bottom: 10px;
+    left: 10px;
+    background: #fff;
+    color: #222;
+    padding: 8px;
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    display: flex;
+    width: max-content;
+}
