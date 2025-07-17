@@ -103,7 +103,6 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/', function () {
             return Inertia::render('ReadBuddy');
         });
-        // Add these API endpoints for notes
         Route::post('/notes', [ReadBuddyController::class, 'saveNotes']);
         Route::get('/notes/{pdf_key}', [ReadBuddyController::class, 'loadNotes']);
     });

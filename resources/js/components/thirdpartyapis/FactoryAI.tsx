@@ -13,6 +13,7 @@ interface FactoryAIProps {
     aiModelName: string;
     // params?: Record<string, any>;
     [key: string]: any;
+    images?: File[];
 }
 
 export default function FactoryAI({ aiModelName, prompt, params: overrideParams, images }: FactoryAIProps) {

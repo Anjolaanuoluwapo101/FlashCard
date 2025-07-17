@@ -20,6 +20,7 @@ use App\Services\TextFileChunkReader;
 use App\Services\ChunkQuestionGeneratorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use App\Services\FileConversionService;
 
 class FileHandler extends Controller
 {
@@ -30,6 +31,7 @@ class FileHandler extends Controller
     protected TextFileChunkReader $textFileChunkReader;
     protected ChunkQuestionGeneratorService $chunkQuestionGenerator;
     protected FileModelFinder $fileModelFinder;
+    protected FileConversionService $fileConversionService;
 
     /**
      * FileHandler constructor.
@@ -40,7 +42,7 @@ class FileHandler extends Controller
      * @param TextFileChunkReader $textFileChunkReader
      */
 
-    public function __construct(PDFReader $pdfReader, PPTXReader $pptxReader, DOCXReader $docxReader, TextFileChunkReader $textFileChunkReader, ChunkQuestionGeneratorService $chunkQuestionGenerator, FileModelFinder $fileModelFinder)
+    public function __construct(PDFReader $pdfReader, PPTXReader $pptxReader, DOCXReader $docxReader, TextFileChunkReader $textFileChunkReader, ChunkQuestionGeneratorService $chunkQuestionGenerator, FileModelFinder $fileModelFinder, FileConversionService $fileConversionService)
     {
         // Initialize the PDF and PPTX readers
         $this->pptxReader = $pptxReader;
@@ -54,11 +56,14 @@ class FileHandler extends Controller
         $this->chunkQuestionGenerator = $chunkQuestionGenerator;
         // Inject the FileModelFinder dependency
         $this->fileModelFinder = $fileModelFinder;
+        $this->fileConversionService = $fileConversionService;
     }
 
     public function upload(FileUploadRequest $request): JsonResponse|int
     {
         $user = $request->user();
+
+        set_time_limit(0);
 
         // Confirm if files were uploaded
         $files = $request->allFiles()['files'];
@@ -85,7 +90,7 @@ class FileHandler extends Controller
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
-                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
                                 'existing' => $existing,
                             ];
                             // Check if there are chunks available
@@ -110,7 +115,7 @@ class FileHandler extends Controller
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
-                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
                                 'existing' => $existing,
                             ];
                             continue 2;
@@ -122,7 +127,7 @@ class FileHandler extends Controller
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
-                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
                                 'existing' => $existing,
                             ];
                             continue 2;
@@ -134,7 +139,7 @@ class FileHandler extends Controller
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
-                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
                                 'existing' => $existing,
                             ];
                             continue 2;
@@ -146,7 +151,7 @@ class FileHandler extends Controller
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
                                 'message' => 'File already processed.',
-                                'text_file_path' => Storage::url($existing->stored_text_file_path),
+                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
                                 'existing' => $existing,
                             ];
                             continue 2;
@@ -168,10 +173,12 @@ class FileHandler extends Controller
 
             $tempPath = $file->getPathname();
 
-
             try {
                 switch ($extension) {
                     case 'pdf':
+                        // Store the original PDF
+                        $pdfStoragePath = 'originals/' . Str::uuid()->toString() . '.pdf';
+                        Storage::disk('local')->putFileAs('originals', $file, basename($pdfStoragePath));
                         $text = $this->pdfReader->extractText($tempPath);
                         $uniqueName = Str::uuid()->toString() . '.txt';
                         $textFilePath = 'processed_texts/' . $uniqueName;
@@ -184,17 +191,21 @@ class FileHandler extends Controller
                             'size' => $file->getSize(),
                             'hash' => $metadataHash,
                             'stored_text_file_path' => $textFilePath,
+                            'stored_pdf_file_path' => $pdfStoragePath,
                             'position' => 0,
                         ]);
                         $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
+                            'pdf_file_path' => Storage::url($pdfStoragePath),
                             'existing' => $existing,
                         ];
                         Storage::disk('local')->delete($tempPath);
                         break;
                     case 'pptx':
+                        // Convert to PDF using the service
+                        $convertedPdfPath = $this->fileConversionService->convertToPdf($file, $file->getClientOriginalName());
                         $text = $this->pptxReader->extractText($tempPath);
                         $uniqueName = Str::uuid()->toString() . '.txt';
                         $textFilePath = 'processed_texts/' . $uniqueName;
@@ -207,14 +218,42 @@ class FileHandler extends Controller
                             'size' => $file->getSize(),
                             'hash' => $metadataHash,
                             'stored_text_file_path' => $textFilePath,
+                            'stored_pdf_file_path' => $convertedPdfPath,
                             'position' => 0,
                         ]);
                         $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
                             'text_file_path' => Storage::url($textFilePath),
+                            'pdf_file_path' => $convertedPdfPath ? Storage::url($convertedPdfPath) : null,
                             'existing' => $existing,
-
+                        ];
+                        Storage::disk('local')->delete($tempPath);
+                        break;
+                    case 'docx':
+                        // Convert to PDF using the service
+                        $convertedPdfPath = $this->fileConversionService->convertToPdf($file, $file->getClientOriginalName());
+                        $text = $this->docxReader->extractText($tempPath);
+                        $uniqueName = Str::uuid()->toString() . '.txt';
+                        $textFilePath = 'processed_texts/' . $uniqueName;
+                        Storage::disk('local')->put($textFilePath, $text);
+                        $existing = DOCX::create([
+                            'user_id' => $user->id,
+                            'unique_name' => $uniqueName,
+                            'original_name' => $file->getClientOriginalName(),
+                            'mime_type' => $file->getMimeType(),
+                            'size' => $file->getSize(),
+                            'hash' => $metadataHash,
+                            'stored_text_file_path' => $textFilePath,
+                            'stored_pdf_file_path' => $convertedPdfPath,
+                            'position' => 0,
+                        ]);
+                        $results[$index] += [
+                            'file' => $file->getClientOriginalName(),
+                            'message' => 'File processed successfully.',
+                            'text_file_path' => Storage::url($textFilePath),
+                            'pdf_file_path' => $convertedPdfPath ? Storage::url($convertedPdfPath) : null,
+                            'existing' => $existing,
                         ];
                         Storage::disk('local')->delete($tempPath);
                         break;
@@ -231,29 +270,6 @@ class FileHandler extends Controller
                             'message' => 'DOC file processing not implemented yet.',
                         ];
                         Storage::delete($tempPath);
-                        break;
-                    case 'docx':
-                        $text = $this->docxReader->extractText($tempPath);
-                        $uniqueName = Str::uuid()->toString() . '.txt';
-                        $textFilePath = 'processed_texts/' . $uniqueName;
-                        Storage::disk('local')->put($textFilePath, $text);
-                        $existing = DOCX::create([
-                            'user_id' => $user->id,
-                            'unique_name' => $uniqueName,
-                            'original_name' => $file->getClientOriginalName(),
-                            'mime_type' => $file->getMimeType(),
-                            'size' => $file->getSize(),
-                            'hash' => $metadataHash,
-                            'stored_text_file_path' => $textFilePath,
-                            'position' => 0,
-                        ]);
-                        $results[$index] += [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File processed successfully.',
-                            'text_file_path' => Storage::url($textFilePath),
-                            'existing' => $existing,
-                        ];
-                        Storage::disk('local')->delete($tempPath);
                         break;
                     default:
                         $results[$index] += [

@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Support\Facades\Storage;
+
 
 class PPTX extends Model
 {
@@ -16,8 +19,17 @@ class PPTX extends Model
         'size',
         'hash',
         'stored_text_file_path',
+        'stored_pdf_file_path', // Path to the converted PDF
         'position',
     ];
+
+    protected function storedPdfFilePath(): Attribute
+    {
+        return Attribute::make(
+            get: fn($value) => $value ? $_SERVER['HTTP_HOST'] . Storage::url($value) : null
+        );
+    }
+
 
     public function fileChunkQuestions()
     {

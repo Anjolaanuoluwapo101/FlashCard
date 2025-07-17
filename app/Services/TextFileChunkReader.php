@@ -20,27 +20,28 @@ class TextFileChunkReader
      *
      * @param Model $model The model instance (PDF, PPTX, DOCX, etc.) with stored_text_file_path and position fields.
      * @param int|null $chunkSize Optional chunk size to override the default
+     * @param int|null $startingPos Optional starting positionF
+     * @param string|null $disk Optional storage disk (default: 'private')
      * @return string|null The chunk of text read, or null if end of file reached.
      */
-    public function readChunk(Model $model, ?int $chunkSize = null, $startingPos = null): ?string
+    public function readChunk(Model $model, ?int $chunkSize = null, $startingPos = null, ?string $disk = 'local'): ?string
     {
-        $filePath = storage_path('app/private/' . $model->stored_text_file_path);
-
-        if (!file_exists($filePath)) {
+        $path = $model->stored_text_file_path;
+        $disk = $disk ?? 'local';
+        if (!Storage::disk($disk)->exists($path)) {
             return null;
         }
-
         $position = $startingPos ?? $model->position ?? 0; // Default to 0 if position is not set
-        $handle = fopen($filePath, 'r');
+        $size = $chunkSize ?? $this->chunkSize;
+        $handle = Storage::disk($disk)->readStream($path);
         if (!$handle) {
-            throw new \Exception("Unable to open file: {$filePath}");
+            throw new \Exception("Unable to open file: {$path} on disk: {$disk}");
         }
         // Move the file pointer to the current position
         fseek($handle, $position);
         // Read the chunk of text
-        $size = $chunkSize ?? $this->chunkSize;
         $chunk = fread($handle, $size);
-        $newPosition = $position + strlen($chunk); // Update position based on the chunk read 
+        $newPosition = $position + strlen($chunk);
         fclose($handle);
         if ($chunk === false || $chunk === '') {
             return null; // End of file reached

@@ -6,6 +6,8 @@ import '@react-pdf-viewer/core/lib/styles/index.css';
 import '@react-pdf-viewer/default-layout/lib/styles/index.css';
 import '@react-pdf-viewer/highlight/lib/styles/index.css';
 import '../../../css/PDFReader.css';
+import { Factory } from 'lucide-react';
+import FactoryAI from '../thirdpartyapis/FactoryAI';
 
 // Note type for storing highlights and user notes
 export type Note = {
@@ -18,14 +20,14 @@ export type Note = {
 // Sidebar component to display all notes
 function PDFNotesSidebar({ notes }: { notes: Note[] }) {
     return (
-        <aside className="pdfreader2-sidebar">
-            <h4 className="pdfreader2-sidebar-title">Notes</h4>
-            <div className="pdfreader2-notes-list">
-                {notes.length === 0 && <div className="pdfreader2-note-empty">No notes yet.</div>}
+        <aside>
+            <h4>Notes</h4>
+            <div>
+                {notes.length === 0 && <div>No notes yet.</div>}
                 {notes.map(note => (
-                    <div key={note.id} className="pdfreader2-note">
+                    <div key={note.id}>
                         <blockquote>{note.quote}</blockquote>
-                        <div className="pdfreader2-note-content">{note.content}</div>
+                        <div>{note.content}</div>
                     </div>
                 ))}
             </div>
@@ -35,51 +37,63 @@ function PDFNotesSidebar({ notes }: { notes: Note[] }) {
 
 // PDF Viewer component with highlight and note-taking
 function PDFViewer({ fileUrl, notes, onAddNote }: { fileUrl: string, notes: Note[], onAddNote: (note: Omit<Note, 'id'>) => void }) {
-    // State for the note input
     const [message, setMessage] = useState('');
 
-    // Highlight plugin setup
     const highlightPluginInstance = highlightPlugin({
-        // Renders the 'Add Note' button when user selects text
         renderHighlightTarget: (props) => (
             <button
-                className="pdfreader2-highlight-btn"
-                style={{ left: `${props.selectionRegion.left}%`, top: `${props.selectionRegion.top + props.selectionRegion.height}%` }}
+                style={{
+                    position: 'absolute',
+                    zIndex: 1000,
+                    left: `${props.selectionRegion.left}%`,
+                    top: `${props.selectionRegion.top + props.selectionRegion.height}%`,
+                    backgroundColor: '#facc15', // yellow-400
+                    border: 'none',
+                    padding: '4px 8px',
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                }}
                 onClick={props.toggle}
-            >Add Note</button>
+            >
+                Add Note
+            </button>
         ),
-        // Renders the note input popup
         renderHighlightContent: (props) => (
             <div
-                className="pdfreader2-highlight-popup"
-                style={{ left: `${props.selectionRegion.left}%`, top: `${props.selectionRegion.top + props.selectionRegion.height}%` }}
+                style={{
+                    position: 'absolute',
+                    zIndex: 1000,
+                    left: `${props.selectionRegion.left}%`,
+                    top: `${props.selectionRegion.top + props.selectionRegion.height}%`,
+                    backgroundColor: 'white',
+                    border: '1px solid #d1d5db', // gray-300
+                    padding: '8px',
+                    borderRadius: '4px',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                }}
             >
-                {/* Note input */}
                 <textarea rows={2} value={message} onChange={e => setMessage(e.target.value)} />
-                {/* Add and Cancel buttons */}
                 <button onClick={() => {
                     if (message) {
-                        // Add note to parent
                         onAddNote({ content: message, highlightAreas: props.highlightAreas, quote: props.selectedText });
-                        setMessage(''); // Clear input
-                        props.cancel(); // Close popup
+                        setMessage('');
+                        props.cancel();
                     }
                 }}>Add</button>
                 <button onClick={props.cancel}>Cancel</button>
             </div>
         ),
-        // Renders all highlight overlays for the current page
         renderHighlights: (props) => (
-            <>{notes.flatMap(note => note.highlightAreas.filter(a => a.pageIndex === props.pageIndex).map((area, idx) => (
-                <div key={idx} style={{ ...props.getCssProperties(area, props.rotation), background: 'yellow', opacity: 0.2 }} />
-            )))}</>
+            <>
+                {notes.flatMap(note => note.highlightAreas.filter(a => a.pageIndex === props.pageIndex).map((area, idx) => (
+                    <div key={idx} style={{ ...props.getCssProperties(area, props.rotation), background: 'yellow', opacity: 0.2 }} />
+                )))}
+            </>
         ),
     });
 
-    // Default layout plugin for toolbar, etc.
     const defaultLayoutPluginInstance = defaultLayoutPlugin();
     return (
-        // PDF.js worker and viewer
         <Worker workerUrl="https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js">
             <Viewer fileUrl={fileUrl} plugins={[defaultLayoutPluginInstance, highlightPluginInstance]} />
         </Worker>
@@ -87,18 +101,17 @@ function PDFViewer({ fileUrl, notes, onAddNote }: { fileUrl: string, notes: Note
 }
 
 // Main PDFReader component
-export default function PDFReader({ src, sendToAI }: any) {
-    // State for PDF file URL
+interface PDFReaderProps {
+    src: string | File;
+}
+
+export default function PDFReader({ src }: PDFReaderProps) {
     const [fileUrl, setFileUrl] = useState<string>(typeof src === 'string' ? src : '');
-    // State for all notes
     const [notes, setNotes] = useState<Note[]>([]);
-    // Ref for the PDF container div
     const pdfContainerRef = useRef<HTMLDivElement>(null);
-
-    // State to hold the last selected text
     const [selectedText, setSelectedText] = useState<string | null>(null);
+    const [showAIResults, setShowAIResults] = useState(false);
 
-    // Update fileUrl if src changes (handles both string and File)
     useEffect(() => {
         if (typeof src === 'string') setFileUrl(src);
         else {
@@ -108,10 +121,8 @@ export default function PDFReader({ src, sendToAI }: any) {
         }
     }, [src]);
 
-    // Effect to handle text selection
     useEffect(() => {
         const handleMouseUp = () => {
-            // Only check selection if the PDF container is focused
             const selection = window.getSelection();
             if (selection && selection.toString().trim().length > 0) {
                 setSelectedText(selection.toString());
@@ -128,37 +139,52 @@ export default function PDFReader({ src, sendToAI }: any) {
         };
     }, []);
 
-    // Handler to add a new note
     const handleAddNote = (note: Omit<Note, 'id'>) => {
         setNotes(prev => [...prev, { ...note, id: prev.length + 1 }]);
     };
 
-    // Layout: sidebar and main viewer
     return (
-        <div className="pdfreader2-root">
-            {/* Notes sidebar */}
-            <PDFNotesSidebar notes={notes} />
-            {/* PDF viewer area */}
-            <div
-                ref={pdfContainerRef}
-                className="pdfreader2-viewer-area"
-            >
-                <PDFViewer fileUrl={fileUrl} notes={notes} onAddNote={handleAddNote} />
-                {/* Show the last selected text for demo */}
-                {selectedText && (
-                    <div className='pdfreader2-selected-root'>
-                        <div className="pdfreader2-selected-element">
-                            <b>Selected:</b> {selectedText}
-                        </div>
-                        <div className="pdfreader2-selected-element">
+        <div style={{ display: 'flex', height: '100vh', width: '100vw' }}>
+            <aside style={{
+                width: '300px',
+                borderRight: '1px solid #ddd',
+                padding: '16px',
+                overflowY: 'auto',
+                boxSizing: 'border-box',
+            }}>
+                <PDFNotesSidebar notes={notes} />
+            </aside>
+            <main style={{ flex: 1, padding: '16px', boxSizing: 'border-box', overflowY: 'auto' }}>
+                <div ref={pdfContainerRef} style={{ height: 'calc(100vh - 64px)', overflowY: 'auto' }}>
+                    <PDFViewer fileUrl={fileUrl} notes={notes} onAddNote={handleAddNote} />
+                </div>
+                <div style={{ marginTop: '16px' }}>
+                    {selectedText && (
+                        <div>
+                            <label>Selected Text:</label>
+                            <textarea
+                                value={selectedText}
+                                onChange={(e) => setSelectedText(e.target.value)}
+                                placeholder="Selected text will appear here..."
+                                style={{ width: '100%', minHeight: '100px', marginBottom: '8px' }}
+                            />
                             <button onClick={() => {
-
-                            }}
-                            > Add To Context </button>
+                                if (selectedText.trim()) {
+                                    setShowAIResults(true);
+                                }
+                            }}>
+                                Send to AI
+                            </button>
+                            <button onClick={() => setSelectedText('')} style={{ marginLeft: '8px' }}>
+                                Clear
+                            </button>
                         </div>
-                    </div>
-                )}
-            </div>
+                    )}
+                    {showAIResults && (
+                        <FactoryAI aiModelName='Gemini' prompt={selectedText} />
+                    )}
+                </div>
+            </main>
         </div>
     );
 }

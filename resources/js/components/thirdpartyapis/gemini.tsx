@@ -72,7 +72,9 @@ export default function GeminiAPI({ apiKey, prompt, images = [], onResult, child
                                 file,
                                 config: { mimeType: file.type },
                             });
-                            parts.push(createPartFromUri(uploadedFile.uri, uploadedFile.mimeType));
+                            if (typeof uploadedFile.uri === 'string' && typeof uploadedFile.mimeType === 'string') {
+                                parts.push(createPartFromUri(uploadedFile.uri, uploadedFile.mimeType));
+                            }
                         } else {
                             const base64 = await fileToBase64(file);
                             parts.push({
@@ -180,7 +182,7 @@ export default function GeminiAPI({ apiKey, prompt, images = [], onResult, child
                     </ul>
                 </div>
             )}
-            <button onClick={() => sendPrompt()} disabled={loading || !apiKey || !prompt}>
+            <button onClick={() => sendPrompt()} disabled={!apiKey || !prompt}>
                 {loading ? 'Loading...' : 'Ask Gemini'}
             </button>
             {error && <div style={{ color: 'red' }}>{error}</div>}
@@ -217,7 +219,9 @@ export async function createGeminiContextCache({
             file,
             config: { mimeType: file.type },
         });
-        parts.push(createPartFromUri(uploadedDoc.uri, uploadedDoc.mimeType));
+        if (typeof uploadedDoc.uri === 'string' && typeof uploadedDoc.mimeType === 'string') {
+            parts.push(createPartFromUri(uploadedDoc.uri, uploadedDoc.mimeType));
+        }
     }
     if (parts.length === 0) throw new Error('Must provide file or text for context cache');
     // Create a cache with the provided parts and system instruction
@@ -230,5 +234,9 @@ export async function createGeminiContextCache({
             ttl
         },
     });
+    if (!cache.name) {
+        throw new Error('Failed to get cache name from API response');
+    }
+
     return cache.name; // cacheId to use in generateContent
 }

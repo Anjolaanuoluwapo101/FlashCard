@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'file_conversion' => [
+        'base_url' => env('FILE_CONVERSION_BASE_URL', 'https://convert-to-pdf-q0xg.onrender.com'),
+    ],
+
 ];
