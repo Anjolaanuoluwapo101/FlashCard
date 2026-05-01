@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Services\TextFileChunkReader;
-use App\Services\MetaAIService;
+use App\Interfaces\AIServiceInterface;
 use App\Models\FileChunkQuestion;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
@@ -13,13 +13,12 @@ use App\Models\TheoryQuestion;
 class ChunkQuestionGeneratorService
 {
     protected TextFileChunkReader $chunkReader;
-    protected MetaAIService $metaAI;
+    protected AIServiceInterface $aiService;
 
-    public function __construct(TextFileChunkReader $chunkReader, MetaAIService $metaAI)
+    public function __construct(TextFileChunkReader $chunkReader, AIServiceInterface $aiService)
     {
         $this->chunkReader = $chunkReader ?? new TextFileChunkReader(1000); // Default chunk size of 1000 characters
-        // Use the provided MetaAIService instance or create a new one
-        $this->metaAI = $metaAI ?? MetaAIService::getInstance();
+        $this->aiService = $aiService;
     }
 
     // Finds or creates a chunk record and generates questions if needed from model and updates the position of the model.
@@ -111,7 +110,9 @@ class ChunkQuestionGeneratorService
             // Only generate if missing (no questions for this chunk at all)
             if ($format === 'objective' && !$hasObjective) {
                 $chunkText = $this->chunkReader->readChunk($fileModel, $chunkSize, $chunkRecord->start_position);
-                $questions = $this->metaAI->generateObjectiveQuestionsFromText($chunkText);
+                $questions = $this->aiService->generateObjectiveQuestionsFromText($chunkText);
+                // log  questions
+                Log::info("Generated objective questions for chunk ID {$chunkRecord->id}", ['questions' => $questions]);
                 foreach ($questions as $q) {
                     ObjectiveQuestion::create([
                         'file_chunk_question_id' => $chunkRecord->id,
@@ -122,7 +123,7 @@ class ChunkQuestionGeneratorService
                 }
             } elseif ($format === 'theory' && !$hasTheory) {
                 $chunkText = $this->chunkReader->readChunk($fileModel, $chunkSize, $chunkRecord->start_position);
-                $questions = $this->metaAI->generateTheoryQuestionsFromText($chunkText);
+                $questions = $this->aiService->generateTheoryQuestionsFromText($chunkText);
                 foreach ($questions as $q) {
                     TheoryQuestion::create([
                         'file_chunk_question_id' => $chunkRecord->id,

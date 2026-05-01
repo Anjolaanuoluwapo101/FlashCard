@@ -15,8 +15,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\Log;
 use App\Models\ObjectiveQuestion;
 use App\Models\TheoryQuestion;
-use App\Models\QuestionDraft;
 use App\Models\QuizAttempt;
+use App\Models\QuestionDraft;
 
 
 class QuizController extends Controller
@@ -44,7 +44,9 @@ class QuizController extends Controller
             'time_limit' => 'nullable|integer|min:1', // in minutes
             'start_time' => 'nullable|date_format:Y-m-d H:i:s',
             'end_time' => 'nullable|date_format:Y-m-d H:i:s|after:start_time',
-
+            'points_per_question' => 'nullable|integer|min:1',
+            'negative_marking' => 'nullable|boolean',
+            'negative_points_per_question' => 'nullable|integer|min:0',
         ]);
 
         if ($validator->fails()) {
@@ -55,6 +57,9 @@ class QuizController extends Controller
         $passcode = $request->input('passcode');
         $questionFormat = $request->input('question_format');
         $timeLimit = $request->input('time_limit');
+        $pointsPerQuestion = $request->input('points_per_question', 1);
+        $negativeMarking = $request->input('negative_marking', false);
+        $negativePointsPerQuestion = $request->input('negative_points_per_question', 0);
 
         $now = Carbon::now();
         $endTime = $timeLimit ? $now->copy()->addMinutes($timeLimit) : null;
@@ -73,6 +78,9 @@ class QuizController extends Controller
             'time_limit' => $timeLimit,
             'start_time' => $startTime,
             'end_time' => $endTime,
+            'points_per_question' => $pointsPerQuestion,
+            'negative_marking' => $negativeMarking,
+            'negative_points_per_question' => $negativePointsPerQuestion,
         ]);
 
         // Generate questions for the first chunk only, based on the selected format
@@ -144,14 +152,14 @@ class QuizController extends Controller
             $totalQuestions = $query->count();
             $questionsPage = $query->skip($offset)->take($perPage)->get();
         } else { // mixed
-            $unionSql = "
-                (SELECT id, 'objective' as type, created_at FROM objective_questions WHERE file_chunk_question_id IN (" . implode(',', $chunkIds) . "))
-                UNION ALL
-                (SELECT id, 'theory' as type, created_at FROM theory_questions WHERE file_chunk_question_id IN (" . implode(',', $chunkIds) . "))
-                ORDER BY id
-                LIMIT $perPage OFFSET $offset
-            ";
-            $results = DB::select($unionSql);
+            // Portable Laravel approach using unionAll()
+            $objectiveQuery = ObjectiveQuestion::select('id', DB::raw("'objective' as type"), 'created_at')
+                ->whereIn('file_chunk_question_id', $chunkIds);
+            $theoryQuery = TheoryQuestion::select('id', DB::raw("'theory' as type"), 'created_at')
+                ->whereIn('file_chunk_question_id', $chunkIds);
+            $unionQuery = $objectiveQuery->unionAll($theoryQuery)->orderBy('id');
+            $results = $unionQuery->skip($offset)->take($perPage)->get();
+
             $totalQuestions = ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds)->count()
                 + TheoryQuestion::whereIn('file_chunk_question_id', $chunkIds)->count();
 
@@ -267,6 +275,34 @@ class QuizController extends Controller
                     } else {
                         $format = strtolower($format);
                     }
+
+                    // Smart Generation: Skip if questions already exist for this chunk and format
+                    $questionsExist = false;
+                    if ($format === 'objective') {
+                        $questionsExist = ObjectiveQuestion::where('file_chunk_question_id', $chunkId)->exists();
+                    } elseif ($format === 'theory') {
+                        $questionsExist = TheoryQuestion::where('file_chunk_question_id', $chunkId)->exists();
+                    }
+
+                    if ($questionsExist) {
+                        $processed++;
+                        $update = [
+                            'processed' => $processed,
+                            'total' => $total,
+                            'chunk_id_just_processed' => $chunkId,
+                            'status' => 'skipped (already exists)',
+                            'timestamp' => time(),
+                        ];
+                        $quiz->generation_progress = json_encode($update);
+                        $quiz->save();
+                        $updates[] = $update;
+                        echo json_encode(['progress' => $updates]) . "\n";
+                        echo str_repeat(' ', 4096);
+                        flush();
+                        usleep(100000);
+                        continue;
+                    }
+
                     // Generate questions for the chunk
                     $response  = app(ChunkQuestionGeneratorService::class)
                         ->generateQuestionsForChunkRecord($chunk, $format, true);
@@ -341,7 +377,7 @@ class QuizController extends Controller
      * Get quiz progress for a user and format (objective/theory)
      * Updated: No longer uses quiz_id for question association. Uses chunk_ids only.
      */
-    public function getQuizProgress($quiz, $user, $format)
+      public function getQuizProgress($quiz, $user, $format)
     {
         try {
             // 1. Get all question IDs and types for this quiz and format using chunk_ids
@@ -368,7 +404,7 @@ class QuizController extends Controller
 
             // 2. Get all drafts for this user and quiz, only answer keys
             $draftInstances = QuestionDraft::where('user_id', $user->id)
-                ->whereIn('file_chunk_question_id', $chunkIds)
+                ->where('quiz_id', $quiz->id)
                 ->get(['objective_answers', 'theory_answers']);
 
             // 3. Build a set of attempted question IDs
@@ -402,58 +438,160 @@ class QuizController extends Controller
         }
     }
 
+    
     /**
-     * Submit the quiz for the current user. All questions must be attempted.
-     * Endpoint: POST /quiz/{linkId}/submit
+     * Submit the quiz for the current user.
      *
      * @param Request $request
      * @param string $linkId
-     * @return \Illuminate\Http\JsonResponse
+     * @return SymfonyComponentHttpFoundationStreamedResponse|IlluminateHttpJsonResponse
      */
+
     public function submitQuiz(Request $request, $linkId)
     {
         $user = $request->user();
-        $quiz = Quiz::where('link_id', $linkId)->first();
+        $quiz = Quiz::where("link_id", $linkId)->first();
         if (!$quiz) {
-            return response()->json(['message' => 'Quiz not found.'], 404);
+            return response()->json(["message" => "Quiz not found."], 404);
+        }
+
+        // --- Prevent retake ---
+        $existingAttempt = QuizAttempt::where('user_id', $user->id)
+            ->where('quiz_id', $quiz->id)
+            ->where('status', 'submitted')
+            ->first();
+
+        if ($existingAttempt) {
+            return response()->json([
+                "message" => "You have already submitted this quiz. Retakes are not allowed.",
+                "submitted_at" => $existingAttempt->submitted_at,
+            ], 409);
         }
 
         // Check if all questions are attempted using getQuizProgress
         $progress = $this->getQuizProgress($quiz, $user, $quiz->question_format);
-        if (!is_array($progress) || !isset($progress['total_questions'], $progress['attempted_questions'])) {
-            return response()->json(['message' => 'Could not determine quiz progress.'], 500);
-        }
-        if ($progress['attempted_questions'] < $progress['total_questions']) {
-            return response()->json([
-                'message' => 'You must attempt all questions before submitting the quiz.',
-                'progress' => $progress
-            ], 403);
+        if (!is_array($progress) || !isset($progress["total_questions"], $progress["attempted_questions"])) {
+            return response()->json(["message" => "Could not determine quiz progress."], 500);
         }
 
-        $quizAttempt = null;
+        $forceSubmit = $request->input("force", false);
+        $allAttempted = $progress["attempted_questions"] >= $progress["total_questions"];
 
-        $quizAttempt = QuizAttempt::firstOrCreate(
-            [
-                'user_id' => $user->id,
-                'quiz_id' => $quiz->id,
-            ],
-            [
-                'submitted_at' => now(),
-                'status' => 'submitted',
-            ]
-        );
-        // Lock further edits if desired
-        $quizAttempt->submitted_at = now();
-        $quizAttempt->status = 'submitted';
+        // If not all questions attempted and force is not set, send warning via stream
+        if (!$allAttempted && !$forceSubmit) {
+            return new StreamedResponse(function () use ($progress) {
+                while (ob_get_level() > 0) {
+                    ob_end_flush();
+                }
+                ob_implicit_flush(1);
+
+                $unattempted = $progress["total_questions"] - $progress["attempted_questions"];
+                echo json_encode([
+                    "warning" => true,
+                    "message" => "Warning: {$unattempted} question(s) not attempted. Submit anyway?",
+                    "progress" => $progress,
+                    "confirm_required" => true,
+                ]) . "\n";
+                flush();
+            }, 200, [
+                "Content-Type" => "application/json",
+                "Cache-Control" => "no-cache",
+                "X-Accel-Buffering" => "no",
+            ]);
+        }
+
+        // --- Get draft and save responses ---
+        $draft = QuestionDraft::where('user_id', $user->id)
+            ->where('quiz_id', $quiz->id)
+            ->first();
+
+        // Create the quiz attempt
+        $quizAttempt = QuizAttempt::create([
+            'user_id' => $user->id,
+            'quiz_id' => $quiz->id,
+            'status' => 'submitted',
+            'grading_status' => 'pending',
+            'submitted_at' => now(),
+        ]);
+
+             // Record individual responses
+            $this->recordQuizResponses($quizAttempt, $draft);
+
+            // Dispatch grading job
+            \App\Jobs\GradeQuizJob::dispatchSync($quizAttempt);
+
+            // --- Clear the draft ---
+            if ($draft) {
+                $draft->delete();
+            }
+
 
         // --- Return a summary ---
         return response()->json([
-            'message' => 'Quiz submitted successfully!',
-            'quiz_id' => $quiz->id,
-            'attempted_questions' => $progress['attempted_questions'],
-            'total_questions' => $progress['total_questions'],
-            'submitted_at' => now()->toDateTimeString(),
-            'locked' => true,
+            "message" => "Quiz submitted successfully! Results will be available shortly.",
+            "quiz_id" => $quiz->id,
+            "attempted_questions" => $progress["attempted_questions"],
+            "total_questions" => $progress["total_questions"],
+            "submitted_at" => $quizAttempt->submitted_at->toDateTimeString(),
+            "locked" => true,
+            "attempt" => [
+                "id" => $quizAttempt->id,
+                "status" => $quizAttempt->status,
+                "grading_status" => $quizAttempt->grading_status,
+                "submitted_at" => $quizAttempt->submitted_at,
+            ],
         ]);
+    }
+
+
+    /**
+     * Delete a quiz by ID.
+     */
+    public function deleteQuiz(Request $request, $id)
+    {
+        $user = $request->user();
+        $quiz = Quiz::find($id);
+
+        if (!$quiz) {
+            return response()->json(['message' => 'Quiz not found'], 404);
+        }
+
+        if ($quiz->user_id !== $user->id) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $quiz->delete();
+
+        return response()->json(['success' => true, 'message' => 'Quiz deleted successfully']);
+    }
+
+    /**
+     * Record individual quiz responses for grading
+     */
+    protected function recordQuizResponses($quizAttempt, $draft): void
+    {
+        if (!$draft) {
+            return;
+        }
+
+        // Record objective responses
+        foreach ($draft->objective_answers ?? [] as $qId => $optionText) {
+            \App\Models\QuizResponse::create([
+                'quiz_attempt_id' => $quizAttempt->id,
+                'question_id' => $qId,
+                'question_type' => 'objective',
+                'user_answer' => ['option_text' => $optionText],
+            ]);
+        }
+
+        // Record theory responses
+        foreach ($draft->theory_answers ?? [] as $qId => $answerText) {
+            \App\Models\QuizResponse::create([
+                'quiz_attempt_id' => $quizAttempt->id,
+                'question_id' => $qId,
+                'question_type' => 'theory',
+                'user_answer' => ['answer_text' => $answerText],
+            ]);
+        }
     }
 }

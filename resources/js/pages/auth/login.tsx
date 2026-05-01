@@ -50,7 +50,7 @@ export default function Login({ status, canResetPassword }: LoginProps) {
             // Optionally test authentication
             await axios.get('/user', { withCredentials: true });
             // Redirect or update UI
-            // window.location.href = '/dashboard';
+            window.location.href = '/dashboard';
         } catch (error: any) {
             if (error.response && error.response.data && error.response.data.errors) {
                 setError({

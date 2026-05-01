@@ -14,10 +14,15 @@ class Quiz extends Model
         'chunk_ids', // JSON array of selected FileChunkQuestion IDs
         'passcode', // nullable
         'link_id', // unique string for quiz access
+        'title', // quiz title
+        'description', // quiz description
         'question_format', // 'objective', 'theory', or 'mixed'
         'time_limit', // in minutes, nullable for no limit
         'start_time', // datetime when quiz starts
         'end_time', // datetime when quiz expires
+        'points_per_question',
+        'negative_marking',
+        'negative_points_per_question',
     ];
 
     protected $casts = [

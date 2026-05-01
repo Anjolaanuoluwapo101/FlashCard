@@ -10,12 +10,15 @@ use App\Http\Controllers\StudyBuddyController;
 use App\Http\Controllers\ReadBuddyController;
 use App\Models\Quiz;
 use App\Http\Controllers\UserAiModelSettingController;
+use App\Http\Controllers\AttemptController;
 
 
 // ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
 
 Route::get('/', function () {
-    return Inertia::render('welcome');
+    // return Inertia::render('welcome');
+    // route to login 
+    redirect()->route('login');
 })->name('home');
 
 
@@ -78,7 +81,12 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
 
         //submit the quiz for the current user. All questions must be attempted.
         Route::post('/submit/{linkId}', [QuizController::class, 'submitQuiz'])->name('quiz.submitQuiz');
-    });
+        // Route::post('/attempt/{linkId}', [QuizController::class, 'attemptQuiz'])->name('quiz.attempt');
+        Route::delete('/delete/{id}', [QuizController::class, 'deleteQuiz'])->name('quiz.delete');
+    
+        Route::get('/attempts/', [AttemptController::class, 'index'])->name('attempts.index');
+        Route::get('/attempts/{id}', [AttemptController::class, 'show'])->name('attempts.show');
+        });
 
     //Study Buddy routes
     Route::prefix('study-buddy')->group(function () {
@@ -123,6 +131,12 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     Route::prefix('settings')->group(function () {
         Route::post('/ai-model', [UserAiModelSettingController::class, 'update'])->name('settings.ai-model.update');
     });
+
+    // Quiz Attempt Review routes
+    Route::prefix('attempts')->group(function () {
+        Route::get('/', [AttemptController::class, 'index'])->name('attempts.index');
+        Route::get('/{id}', [AttemptController::class, 'show'])->name('attempts.show');
+    });
 });
 
 
@@ -130,6 +144,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', function () {
         return Inertia::render('dashboard');
     })->name('dashboard');
+    // Route::get('/dashboard/data', [DashboardController::class, 'getDashboardData'])->name('dashboard.data');
 });
 
 

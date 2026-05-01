@@ -56,7 +56,9 @@ export default function Questions({
     hasNextPage = false,
     hasPrevPage = false,
     fetchPageQuestions,
-    quizData = false
+    quizData = false,
+    onDraftSaving,
+    onDraftSaved
 }: {
     ObjectiveQuestions?: ObjectiveQuestion[],
     TheoryQuestions?: TheoryQuestion[],
@@ -66,7 +68,9 @@ export default function Questions({
     hasNextPage?: boolean,
     hasPrevPage?: boolean,
     fetchPageQuestions: (page: number) => void,
-    quizData?: QuizData
+    quizData?: QuizData,
+    onDraftSaving?: () => void,
+    onDraftSaved?: () => void
 }) {
     // Extract the file chunk ID from the first question (all questions belong to the same chunk)
     const fileChunkId = ObjectiveQuestions.length > 0
@@ -164,6 +168,7 @@ export default function Questions({
             setMessage('Quiz data not available for saving draft.');
             return;
         }
+        if (onDraftSaving) onDraftSaving();
         fetch('/draft/save', {
             method: 'POST',
             headers: {
@@ -181,6 +186,10 @@ export default function Questions({
             .then(res => res.json())
             .then(data => {
                 if (data.success) setMessage('Draft saved.');
+                if (onDraftSaved) onDraftSaved();
+            })
+            .catch(() => {
+                if (onDraftSaved) onDraftSaved();
             });
     }
 

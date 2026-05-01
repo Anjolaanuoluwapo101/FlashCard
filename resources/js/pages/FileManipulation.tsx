@@ -33,6 +33,7 @@ export default function FileListAndChunkGeneration() {
   // const [format, setFormat] = useState<'objective' | 'theory' | 'mixed'>('objective');
   const [loadingChunks, setLoadingChunks] = useState(false);
   const [message, setMessage] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     fetch('/file/list', {
@@ -112,9 +113,15 @@ export default function FileListAndChunkGeneration() {
           {files.map(file => (
             <li key={file.file_hash} className={`cursor-pointer p-2 border rounded mb-1 ${selectedFile?.file_hash === file.file_hash ? 'bg-blue-100' : ''}`}
               onClick={() => {
-                setSelectedFile(file);
-                setChunks(file.fileChunkQuestions || []);
-                setSelectedChunks([]);
+                if (selectedFile?.file_hash === file.file_hash) {
+                  setSelectedFile(null);
+                  setChunks([]);
+                  setSelectedChunks([]);
+                } else {
+                  setSelectedFile(file);
+                  setChunks(file.fileChunkQuestions || []);
+                  setSelectedChunks([]);
+                }
               }}>
               {file.file_type} {file.original_name && `- ${file.original_name}`}
             </li>
@@ -144,24 +151,41 @@ export default function FileListAndChunkGeneration() {
 
       {/* Select Chunks required to generate quiz */}
       {chunks.length > 0 && (
-        <div className="mt-6">
-          <h3 className="text-md font-semibold mb-2">Select Chunks for Quiz</h3>
-          <ul>
+        <div className="mt-6 bg-white p-4 rounded-lg border shadow-sm">
+          <h3 className="text-md font-semibold mb-3 flex items-center">
+            <span className="bg-blue-600 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">2</span>
+            Select Chunks for Quiz
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {chunks.map(chunk => (
-              <li key={chunk.id} className="mb-1">
+              <div key={chunk.id} 
+                className={`flex items-start p-3 border rounded-md transition-colors cursor-pointer hover:bg-gray-50 ${selectedChunks.includes(chunk.id) ? 'border-blue-500 bg-blue-50' : 'border-gray-200'}`}
+                onClick={() => toggleChunkSelection(chunk.id)}
+              >
                 <Checkbox
                   id={`chunk-${chunk.id}`}
                   checked={selectedChunks.includes(chunk.id)}
                   onCheckedChange={() => {
                     toggleChunkSelection(chunk.id);
                   }}
+                  className="mt-1"
                 />
-                <label htmlFor={`chunk-${chunk.id}`} className="ml-2">
-                  Chunk {chunk.id} - Positions: {chunk.start_position} to {chunk.stop_position}
-                </label>
-              </li>
+                <div className="ml-3">
+                  <label htmlFor={`chunk-${chunk.id}`} className="font-medium text-sm cursor-pointer">
+                    Chunk {chunk.id}
+                  </label>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Positions: {chunk.start_position.toLocaleString()} - {chunk.stop_position.toLocaleString()}
+                  </p>
+                </div>
+              </div>
             ))}
-          </ul>
+          </div>
+          {selectedChunks.length > 0 && (
+             <p className="mt-3 text-sm text-blue-600 font-medium">
+               {selectedChunks.length} chunk(s) selected
+             </p>
+          )}
         </div>
       )}
 
@@ -170,13 +194,25 @@ export default function FileListAndChunkGeneration() {
 
       {/* QuizCreation component integration */}
       {selectedChunks.length > 0 && (
-        <div className="mt-8">
-          <QuizCreation chunkIds={selectedChunks} onQuizCreated={() => { }} />
+        <div className="mt-8 border-t pt-8">
+          <h3 className="text-md font-semibold mb-4 flex items-center">
+            <span className="bg-blue-600 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">3</span>
+            Quiz Details
+          </h3>
+          <QuizCreation 
+            chunkIds={selectedChunks} 
+            onQuizCreated={() => { 
+              setRefreshKey(prev => prev + 1);
+              setSelectedChunks([]);
+            }} 
+          />
         </div>
       )}
 
       {/* Shows the Quizzes that have been created... */}
-      <QuizzesList />
+      <div className="mt-12 border-t pt-8">
+        <QuizzesList key={refreshKey} />
+      </div>
     </AuthLayout>
   );
 }
