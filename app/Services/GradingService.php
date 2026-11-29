@@ -7,14 +7,14 @@ use App\Models\Quiz;
 use App\Models\QuizResponse;
 use App\Models\ObjectiveQuestion;
 use App\Models\TheoryQuestion;
-use App\Services\DeepSeekService;
+use App\Interfaces\AIServiceInterface;
 use Illuminate\Support\Facades\Log;
 
 class GradingService
 {
     protected $aiService;
 
-    public function __construct(DeepSeekService $aiService)
+    public function __construct(AIServiceInterface $aiService)
     {
         $this->aiService = $aiService;
     }

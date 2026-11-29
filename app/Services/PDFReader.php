@@ -18,16 +18,21 @@ class PDFReader
      * Extract text content from a PDF file.
      *
      * @param string $filePath The path to the PDF file (relative to disk root).
-     * @param string|null $disk The storage disk to use (default: 'private').
+     * @param string|null $disk The storage disk to use (default: config filesystems.default).
      * @return string The extracted text content.
      * @throws \Exception If the file cannot be parsed.
      */
-    public function extractText(string $filePath, ?string $disk = 'local'): string
+    public function extractText(string $filePath, ?string $disk = null): string
     {
-        if (!file_exists($filePath)) {
+        $disk = $disk ?? config('filesystems.default', 'local');
+
+        if (!Storage::disk($disk)->exists($filePath)) {
             throw new \Exception("File not found: {$filePath}");
         }
-        $pdf = $this->parser->parseFile($filePath);
+
+        $contents = Storage::disk($disk)->get($filePath);
+        $pdf = $this->parser->parseString($contents);
+
         return $pdf->getText();
     }
 }

@@ -56,30 +56,32 @@ class FileChunkQuestion extends Model
         $stop = $this->stop_position;
 
         // Find the file model instance by id and hash for extra safety
-        $fileModel = app($fileType)::where('id', $fileId)
+        $fileModel = $fileType::where('id', $fileId)
             ->where('hash', $fileHash)
             ->first();
-        if (!$fileModel || !isset($fileModel->storage_text_file_path)) {
+
+        if (!$fileModel || !isset($fileModel->stored_text_file_path)) {
             return null;
         }
 
-        $filePath = $fileModel->storage_text_file_path;
-        //get the actual file path
-        $filePath = storage_path('app/private/' . $filePath);
-        if (!file_exists($filePath)) {
+        $filePath = $fileModel->stored_text_file_path;
+        $disk = config('filesystems.default', 'local');
+
+        if (!Storage::disk($disk)->exists($filePath)) {
             return null;
         }
 
         // Read the file content and extract the chunk
-        $handle = fopen($filePath, 'r');
+        $handle = Storage::disk($disk)->readStream($filePath);
         if (!$handle) {
             return null;
         }
-        // Seek to start position
+
         fseek($handle, $start);
         $length = $stop - $start;
         $chunk = fread($handle, $length);
         fclose($handle);
+
         return $chunk !== false ? $chunk : null;
     }
 }
