@@ -124,5 +124,7 @@ return [
     ],
 
     'chunk_max_size' => env('CHUNK_MAX_SIZE', 2800),
+    'max_files_per_upload' => env('MAX_FILES_PER_UPLOAD', 2),
+    'max_file_size_mb' => env('MAX_FILE_SIZE_MB', 5),
 
 ];

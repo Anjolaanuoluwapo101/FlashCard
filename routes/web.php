@@ -12,6 +12,7 @@ use App\Models\Quiz;
 use App\Http\Controllers\UserAiModelSettingController;
 use App\Http\Controllers\AttemptController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ModuleController;
 
 
 // ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
@@ -41,6 +42,17 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/show', function () {
             return Inertia::render('FileManipulation');
         });
+    });
+
+    // Module routes
+    Route::prefix('module')->group(function () {
+        Route::get('/', [ModuleController::class, 'index'])->name('module.index');
+        Route::post('/', [ModuleController::class, 'store'])->name('module.store');
+        Route::get('/{module}', [ModuleController::class, 'show'])->name('module.show');
+        Route::put('/{module}', [ModuleController::class, 'update'])->name('module.update');
+        Route::delete('/{module}', [ModuleController::class, 'destroy'])->name('module.destroy');
+        Route::post('/{module}/files', [ModuleController::class, 'addFile'])->name('module.addFile');
+        Route::delete('/{module}/files/{moduleFile}', [ModuleController::class, 'removeFile'])->name('module.removeFile');
     });
 
     // Quiz related routes
