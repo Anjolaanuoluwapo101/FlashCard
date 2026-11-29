@@ -37,6 +37,8 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::post('/questions', [FileHandler::class, 'getQuestions'])->name('file.getQuestions');
         Route::post('/generate-chunks', [FileHandler::class, 'generateChunks'])->name('file.generateChunks');
         Route::get('/list', [FileHandler::class, 'listUserFiles'])->name('file.list');
+        Route::get('/{fileId}/signed-url', [FileHandler::class, 'signedUrl'])->name('file.signedUrl');
+        Route::get('/{fileId}/module', [FileHandler::class, 'moduleForFile'])->name('file.module');
 
         // File list and chunk generation UI
         Route::get('/show', function () {

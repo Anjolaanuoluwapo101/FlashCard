@@ -391,4 +391,99 @@ class FileHandler extends Controller
 
         return response()->json(['chunks' => $chunks]);
     }
+
+    // Get a signed URL for a PDF file (for Read Buddy viewer)
+    public function signedUrl(Request $request, $fileId)
+    {
+        $user = $request->user();
+
+        // Determine file type from query param or try PDF first
+        $fileType = $request->input('file_type', 'pdf');
+        $modelClass = match ($fileType) {
+            'pdf' => \App\Models\PDF::class,
+            'pptx' => \App\Models\PPTX::class,
+            'docx' => \App\Models\DOCX::class,
+            'ppt' => \App\Models\PPT::class,
+            'doc' => \App\Models\DOC::class,
+            default => \App\Models\PDF::class,
+        };
+
+        $fileModel = $modelClass::where('id', $fileId)
+            ->where('user_id', $user->id)
+            ->first();
+
+        if (!$fileModel) {
+            return response()->json(['message' => 'File not found'], 404);
+        }
+
+        $filePath = $fileModel->stored_pdf_file_path ?? $fileModel->stored_text_file_path;
+
+        if (!$filePath) {
+            return response()->json(['message' => 'No file path available'], 404);
+        }
+
+        // Generate a signed/temporary URL for private S3/Vercel Blob storage
+        $url = Storage::disk('s3')->temporaryUrl(
+            $filePath,
+            now()->addMinutes(60)
+        );
+
+        return response()->json([
+            'url' => $url,
+            'file_path' => $filePath,
+        ]);
+    }
+
+    // Get module info for a file
+    public function moduleForFile(Request $request, $fileId)
+    {
+        $user = $request->user();
+        $fileType = $request->input('file_type', 'pdf');
+
+        // Map short file type to full class name
+        $fileTypeMap = [
+            'pdf' => \App\Models\PDF::class,
+            'pptx' => \App\Models\PPTX::class,
+            'docx' => \App\Models\DOCX::class,
+            'ppt' => \App\Models\PPT::class,
+            'doc' => \App\Models\DOC::class,
+        ];
+        $fileType = $fileTypeMap[$fileType] ?? $fileType;
+
+        $modelClass = match ($fileType) {
+            'App\Models\PDF' => \App\Models\PDF::class,
+            'App\Models\PPTX' => \App\Models\PPTX::class,
+            'App\Models\DOCX' => \App\Models\DOCX::class,
+            'App\Models\PPT' => \App\Models\PPT::class,
+            'App\Models\DOC' => \App\Models\DOC::class,
+            default => \App\Models\PDF::class,
+        };
+
+        $fileModel = $modelClass::where('id', $fileId)
+            ->where('user_id', $user->id)
+            ->first();
+
+        if (!$fileModel) {
+            return response()->json(['message' => 'File not found'], 404);
+        }
+
+        $moduleFile = \App\Models\ModuleFile::where('file_type', $fileType)
+            ->where('file_id', $fileId)
+            ->with('module')
+            ->first();
+
+        if (!$moduleFile || !$moduleFile->module) {
+            return response()->json([
+                'module' => null,
+                'module_id' => null,
+                'module_name' => null,
+            ]);
+        }
+
+        return response()->json([
+            'module' => $moduleFile->module,
+            'module_id' => $moduleFile->module_id,
+            'module_name' => $moduleFile->module->name,
+        ]);
+    }
 }
