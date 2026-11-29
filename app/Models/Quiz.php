@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Models\FileChunkQuestion;
 
 class Quiz extends Model
 {
@@ -31,8 +32,22 @@ class Quiz extends Model
         'end_time' => 'datetime',
     ];
 
+    protected $appends = ['chunks'];
+
+    public function getChunksAttribute()
+    {
+        return FileChunkQuestion::whereIn('id', $this->chunk_ids ?? [])
+            ->orderByRaw('id ASC') // Assuming they want them in order of ID
+            ->get(['id', 'summary']);
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function studyBuddySessions()
+    {
+        return $this->hasMany(StudyBuddySession::class);
     }
 }

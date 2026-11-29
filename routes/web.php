@@ -11,6 +11,7 @@ use App\Http\Controllers\ReadBuddyController;
 use App\Models\Quiz;
 use App\Http\Controllers\UserAiModelSettingController;
 use App\Http\Controllers\AttemptController;
+use App\Http\Controllers\DashboardController;
 
 
 // ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
@@ -18,7 +19,7 @@ use App\Http\Controllers\AttemptController;
 Route::get('/', function () {
     // return Inertia::render('welcome');
     // route to login 
-    redirect()->route('login');
+    return redirect()->route('login');
 })->name('home');
 
 
@@ -94,13 +95,16 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/', function () {
             return Inertia::render('StudyBuddy');
         });
+        Route::get('/sessions', [StudyBuddyController::class, 'listSessions'])->name('studybuddy.listSessions');
         Route::post('/upload', [StudyBuddyController::class, 'upload'])->name('studybuddy.upload');
         // Start or resume a Study Buddy session for a quiz
         Route::post('/start-session', [StudyBuddyController::class, 'startSession'])->name('studybuddy.startSession');
         // Get the next question for the current session
         Route::get('/next-question/{sessionId}/{step}/{filter?}', [StudyBuddyController::class, 'nextQuestion'])->name('studybuddy.nextQuestion');
-        // Toggle mode (objective/theory) for the session
+        // Toggle mode (objective/theory/mixed) for the session
         Route::post('/toggle-mode/{sessionId}', [StudyBuddyController::class, 'toggleMode'])->name('studybuddy.toggleMode');
+        // Jump to a specific section
+        Route::post('/jump-section/{sessionId}', [StudyBuddyController::class, 'jumpToSection'])->name('studybuddy.jumpSection');
         // Tag question complexity for the session
         Route::post('/tag-complexity/{sessionId}/{questionId}', [StudyBuddyController::class, 'tagComplexity'])->name('studybuddy.tagComplexity');
         // Submit an answer for a question in the study buddy session
@@ -111,8 +115,13 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/', function () {
             return Inertia::render('ReadBuddy');
         });
-        Route::post('/notes', [ReadBuddyController::class, 'saveNotes']);
+        Route::post('/notes', [ReadBuddyController::class, 'storeNote']);
+        Route::put('/notes/{note}', [ReadBuddyController::class, 'updateNote']);
+        Route::delete('/notes/{note}', [ReadBuddyController::class, 'destroyNote']);
         Route::get('/notes/{pdf_key}', [ReadBuddyController::class, 'loadNotes']);
+
+        Route::post('/drawings', [ReadBuddyController::class, 'storeDrawing']);
+        Route::get('/drawings/{pdf_key}', [ReadBuddyController::class, 'loadDrawings']);
     });
 
     Route::prefix('gen-ai')->group(function () {
@@ -132,11 +141,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::post('/ai-model', [UserAiModelSettingController::class, 'update'])->name('settings.ai-model.update');
     });
 
-    // Quiz Attempt Review routes
-    Route::prefix('attempts')->group(function () {
-        Route::get('/', [AttemptController::class, 'index'])->name('attempts.index');
-        Route::get('/{id}', [AttemptController::class, 'show'])->name('attempts.show');
-    });
+
 });
 
 
@@ -144,7 +149,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', function () {
         return Inertia::render('dashboard');
     })->name('dashboard');
-    // Route::get('/dashboard/data', [DashboardController::class, 'getDashboardData'])->name('dashboard.data');
+    Route::get('/dashboard/data', [DashboardController::class, 'getDashboardData'])->name('dashboard.data');
 });
 
 

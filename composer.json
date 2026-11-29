@@ -17,11 +17,13 @@
     "require": {
         "php": "^8.2",
         "adaiasmagdiel/meta-ai-api": "dev-main",
+        "codewithkyrian/transformers": "^0.6.2",
         "inertiajs/inertia-laravel": "^2.0",
         "laravel/framework": "^12.0",
         "laravel/jetstream": "^5.3",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^2.10.1",
+        "league/flysystem-aws-s3-v3": "^3.32",
         "phpoffice/phppresentation": "^0.9.0",
         "smalot/pdfparser": "^2.12",
         "tightenco/ziggy": "^2.4"
@@ -89,7 +91,8 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true,
-            "php-http/discovery": true
+            "php-http/discovery": true,
+            "codewithkyrian/platform-package-installer": true
         }
     },
     "minimum-stability": "stable",

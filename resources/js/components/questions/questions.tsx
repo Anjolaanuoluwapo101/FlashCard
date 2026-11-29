@@ -1,5 +1,8 @@
 import { useState, FormEvent, useEffect } from "react";
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { CheckCircle2, Circle } from "lucide-react";
 
 // Interface representing an objective question with optional multiple choice options
 interface ObjectiveQuestion {
@@ -30,23 +33,6 @@ type QuizData = {
     end_time: string;
 } | false;
 
-/**
- * React component to render a list of questions for a file chunk.
- * Supports both objective (multiple choice) and theory (open-ended) questions.
- * Handles answer selection, draft saving, pagination, and submission.
- * 
- * @param {Object} props - Component props
- * @param {ObjectiveQuestion[]} props.ObjectiveQuestions - Array of objective questions
- * @param {TheoryQuestion[]} props.TheoryQuestions - Array of theory questions
- * @param {boolean} props.loading - Loading state for questions
- * @param {number} props.page - Current page number
- * @param {number} props.totalQuestions - Total number of questions available
- * @param {boolean} props.hasNextPage - Whether there is a next page of questions
- * @param {boolean} props.hasPrevPage - Whether there is a previous page of questions
- * @param {(page: number) => void} props.fetchPageQuestions - Function to fetch questions for a given page
- * @param {QuizData} props.quizData - Metadata about the quiz
- * @returns {JSX.Element} The rendered questions form
- */
 export default function Questions({
     ObjectiveQuestions = [],
     TheoryQuestions = [],
@@ -72,65 +58,18 @@ export default function Questions({
     onDraftSaving?: () => void,
     onDraftSaved?: () => void
 }) {
-    // Extract the file chunk ID from the first question (all questions belong to the same chunk)
     const fileChunkId = ObjectiveQuestions.length > 0
         ? ObjectiveQuestions[0].file_chunk_question_id
         : (TheoryQuestions.length > 0 ? TheoryQuestions[0].file_chunk_question_id : null);
 
-    // If no questions are available, display an error message
     if (fileChunkId == null) {
-        return <div className="text-red-500">No questions available. </div>;
+        return <div className="text-red-500 font-bold p-8 bg-red-50 rounded-2xl border-2 border-red-100 text-center">No questions available for this section.</div>;
     }
 
-    // State to store selected answers for objective questions (keyed by question ID)
     const [objectiveAnswers, setObjectiveAnswers] = useState<Record<number, string>>({});
-    // State to store answers for theory questions (keyed by question ID)
     const [theoryAnswers, setTheoryAnswers] = useState<Record<number, string>>({});
-    // State to display messages to the user (e.g., submission status)
     const [message, setMessage] = useState('');
-    // State to track if the form is currently submitting
-    const [submitting, setSubmitting] = useState(false);
 
-    /**
-     * Handles form submission to send answers to the server.
-     * Prevents default form submission, sends POST request with answers,
-     * and updates message state based on response.
-     */
-    const handleSubmit = async (e: FormEvent) => {
-        e.preventDefault();
-        setSubmitting(true);
-        setMessage('');
-        try {
-            const response = await fetch('/submit-answers', {
-                method: 'POST',
-                headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                },
-                credentials: 'include',
-                body: JSON.stringify({
-                    file_chunk_question_id: fileChunkId,
-                    objectiveAnswers,
-                    theoryAnswers,
-                }),
-            });
-            if (response.ok) {
-                setMessage('Answers submitted successfully!');
-            } else {
-                setMessage('Failed to submit answers.');
-            }
-        } catch (err) {
-            setMessage('An error occurred while submitting answers.');
-        }
-        setSubmitting(false);
-    };
-
-    /**
-     * Loads draft answers for the given quiz ID from the server.
-     * Updates the objective and theory answers state if draft data is found.
-     * @param {number | null} quizId - The ID of the quiz to load drafts for
-     */
     const loadDraftAnswers = (quizId: number | null) => {
         if (!quizId) return;
         fetch(`/draft/load?quiz_id=${quizId}`, {
@@ -150,19 +89,13 @@ export default function Questions({
             });
     };
 
-    // Load draft answers when component mounts or when fileChunkId changes
     useEffect(() => {
-        // Only load drafts if questions are available
         if (ObjectiveQuestions.length === 0 && TheoryQuestions.length === 0) {
             return;
         }
         loadDraftAnswers(quizData ? quizData.id : null);
     }, [fileChunkId]);
 
-    /**
-     * Saves the current answers as a draft to the server.
-     * Displays a message if quiz data is not available.
-     */
     const saveAnswers = () => {
         if (quizData === false) {
             setMessage('Quiz data not available for saving draft.');
@@ -185,7 +118,7 @@ export default function Questions({
         })
             .then(res => res.json())
             .then(data => {
-                if (data.success) setMessage('Draft saved.');
+                if (data.success) setMessage('Progress autosaved.');
                 if (onDraftSaved) onDraftSaved();
             })
             .catch(() => {
@@ -193,134 +126,103 @@ export default function Questions({
             });
     }
 
-    // Navigate to the next page of questions if available
-    const nextPage = () => {
-        if (hasNextPage) {
-            fetchPageQuestions(page + 1);
-        }
-    };
-
-    // Navigate to the previous page of questions if available
-    const prevPage = () => {
-        if (hasPrevPage) {
-            fetchPageQuestions(page - 1);
-        }
-    };
-
     return (
-        <form className="space-y-4" onSubmit={handleSubmit}>
-            {/* Display header for objective questions if any */}
+        <div className="space-y-12">
+            {/* Objective Questions Section */}
             {ObjectiveQuestions.length > 0 && (
-                <h2 className="text-lg font-semibold">Objective Questions</h2>
-            )}
-            {/* Display header for theory questions if any */}
-            {TheoryQuestions.length > 0 && (
-                <h2 className="text-lg font-semibold">Theory Questions</h2>
-            )}
-            {/* Render each objective question with options */}
-            {ObjectiveQuestions.map((q) => (
-                <div key={q.id} className="p-4 border rounded-md">
-                    <p className="font-medium">{q.question}</p>
-                    {q.options && q.options.map((option, i) => (
-                        <div key={i} className="ml-4">
-                            <input
-                                type="radio"
-                                name={`objective-${q.id}`}
-                                onChange={() => {
-                                    setObjectiveAnswers({
-                                        ...objectiveAnswers,
-                                        [q.id]: option
-                                    });
-                                }}
-                                onBlur={() => {
-                                    saveAnswers();
-                                }}
-                                value={option}
-                                id={`objective-${q.id}-${i}`}
-                                checked={objectiveAnswers[q.id] === option}
-                            />
-                            <label htmlFor={`objective-${q.id}-${i}`} className="ml-2">{option}</label>
-                        </div>
+                <div className="space-y-8">
+                    <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+                        <div className="bg-slate-800 text-white w-6 h-6 rounded-md flex items-center justify-center font-black text-[10px]">MCQ</div>
+                        <h3 className="text-sm font-black uppercase tracking-widest text-slate-500">Multiple Choice Questions</h3>
+                    </div>
+                    {ObjectiveQuestions.map((q) => (
+                        <Card key={q.id} className="border-slate-200 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
+                            <CardContent className="p-8 space-y-6">
+                                <p className="text-xl font-bold text-slate-800 leading-relaxed">{q.question}</p>
+                                <div className="grid gap-3">
+                                    {q.options && q.options.map((option, i) => {
+                                        const isSelected = objectiveAnswers[q.id] === option;
+                                        return (
+                                            <div 
+                                                key={i} 
+                                                onClick={() => {
+                                                    setObjectiveAnswers({ ...objectiveAnswers, [q.id]: option });
+                                                    setTimeout(saveAnswers, 100);
+                                                }}
+                                                className={`flex items-center p-4 border-2 rounded-xl cursor-pointer transition-all ${isSelected ? 'border-primary bg-blue-50/50 ring-1 ring-primary/20' : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50'}`}
+                                            >
+                                                <div className={`mr-4 transition-colors ${isSelected ? 'text-primary' : 'text-slate-200'}`}>
+                                                    {isSelected ? <CheckCircle2 className="w-6 h-6" /> : <Circle className="w-6 h-6" />}
+                                                </div>
+                                                <span className={`text-md ${isSelected ? 'text-slate-900 font-bold' : 'text-slate-600 font-medium'}`}>{option}</span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        let tempObjectiveAnswers = { ...objectiveAnswers };
+                                        delete tempObjectiveAnswers[q.id];
+                                        setObjectiveAnswers(tempObjectiveAnswers);
+                                        setTimeout(saveAnswers, 100);
+                                    }}
+                                    className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-red-500 transition-colors"
+                                >
+                                    Reset Selection
+                                </Button>
+                            </CardContent>
+                        </Card>
                     ))}
-                    {/* Button to clear selected answer for this question */}
-                    <Button
-                        type="button"
-                        className="mt-2 text-sm hover:underline"
-                        value="clear selection"
-                        onClick={() => {
-                            let tempObjectiveAnswers = { ...objectiveAnswers };
-                            delete tempObjectiveAnswers[q.id];
-                            setObjectiveAnswers(tempObjectiveAnswers);
-                            // Uncheck all radio buttons for this question
-                            const radioButtons = document.querySelectorAll(`input[name="objective-${q.id}"]`);
-                            radioButtons.forEach((radio) => {
-                                (radio as HTMLInputElement).checked = false;
-                            });
-                        }}
-                    >
-                        Clear Selection
-                    </Button>
                 </div>
-            ))}
-            {/* Render each theory question with a textarea for answer input */}
-            {TheoryQuestions.map((q) => (
-                <div key={q.id} className="p-4 border rounded-md">
-                    <p className="font-medium">{q.question}</p>
-                    <textarea
-                        id={`theory-answer-${q.id}`}
-                        rows={3}
-                        className="w-full mt-2 p-2 border rounded-md"
-                        placeholder="Your answer here..."
-                        value={theoryAnswers[q.id] || ''}
-                        onChange={(e) => {
-                            setTheoryAnswers({
-                                ...theoryAnswers,
-                                [q.id]: e.target.value
-                            });
+            )}
 
-                        }}
-                        // Save draft on focus out
-                        onBlur={() => {
-                            saveAnswers();
-                        }}
-                    />
-                    {/* Button to clear the answer for this question */}
-                    <Button
-                        type="button"
-                        className="mt-2 text-sm hover:underline"
-                        onClick={() => {
-                            let tempTheoryAnswers = { ...theoryAnswers };
-                            delete tempTheoryAnswers[q.id];
-                            setTheoryAnswers(tempTheoryAnswers);
-                            const textarea = document.getElementById(`theory-answer-${q.id}`) as HTMLTextAreaElement;
-                            if (textarea) {
-                                textarea.value = '';
-                            }
-                        }}
-                    >
-                        Clear Answer
-                    </Button>
+            {/* Theory Questions Section */}
+            {TheoryQuestions.length > 0 && (
+                <div className="space-y-8 pt-6">
+                    <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+                        <div className="bg-slate-800 text-white w-6 h-6 rounded-md flex items-center justify-center font-black text-[10px]">TXT</div>
+                        <h3 className="text-sm font-black uppercase tracking-widest text-slate-500">Open-Ended Questions</h3>
+                    </div>
+                    {TheoryQuestions.map((q) => (
+                        <Card key={q.id} className="border-slate-200 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
+                            <CardContent className="p-8 space-y-6">
+                                <p className="text-xl font-bold text-slate-800 leading-relaxed">{q.question}</p>
+                                <textarea
+                                    id={`theory-answer-${q.id}`}
+                                    rows={4}
+                                    className="w-full p-5 border-2 border-slate-100 rounded-xl focus:ring-8 focus:ring-blue-50 focus:border-primary transition-all text-slate-800 outline-none resize-none font-medium placeholder:text-slate-300 shadow-inner bg-slate-50/30"
+                                    placeholder="Type your comprehensive answer here..."
+                                    value={theoryAnswers[q.id] || ''}
+                                    onChange={(e) => setTheoryAnswers({ ...theoryAnswers, [q.id]: e.target.value })}
+                                    onBlur={saveAnswers}
+                                />
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                        let tempTheoryAnswers = { ...theoryAnswers };
+                                        delete tempTheoryAnswers[q.id];
+                                        setTheoryAnswers(tempTheoryAnswers);
+                                        setTimeout(saveAnswers, 100);
+                                    }}
+                                    className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-red-500 transition-colors"
+                                >
+                                    Clear Answer
+                                </Button>
+                            </CardContent>
+                        </Card>
+                    ))}
                 </div>
-            ))}
+            )}
 
-            {/* Pagination buttons for navigating between question pages */}
-            <div className="flex justify-between mt-4">
-                <Button type="button" onClick={prevPage} disabled={!hasPrevPage || loading}>
-                    Previous
-                </Button>
-                {hasNextPage && (
-                    <Button type="button" onClick={nextPage} disabled={loading}>
-                        Next
-                    </Button>
-                )}
-                {!hasNextPage && (
-                    <Button disabled={loading} onClick={() => alert('Quiz completed!')}>
-                        Finish
-                    </Button>
-                )}
-            </div>
-            {/* Display any messages such as submission or draft status */}
-            {message && <div className="text-green-600 mt-2">{message}</div>}
-        </form>
+            {message && (
+                <div className="text-center">
+                    <span className="inline-block px-4 py-1.5 bg-slate-100 text-slate-500 text-[10px] font-black uppercase tracking-[0.2em] rounded-full">{message}</span>
+                </div>
+            )}
+        </div>
     );
 }

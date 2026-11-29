@@ -1,6 +1,9 @@
-import AuthLayout from '@/layouts/auth-layout';
+import AppLayout from '@/layouts/app-layout';
 import { Head, Link } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { History, Eye, Calendar, Award, ChevronRight } from 'lucide-react';
 
 interface Quiz {
     id: number;
@@ -33,83 +36,111 @@ interface Props {
 
 export default function Index({ initialAttempts }: Props) {
     return (
-        <AuthLayout title="My Quiz Attempts" description="View and review your historical quiz performance">
+        <AppLayout breadcrumbs={[{ title: 'Quiz History', href: '/quiz/attempts' }]}>
             <Head title="My Quiz Attempts" />
-            <div className="max-w-5xl mx-auto space-y-6">
-                <div className="flex justify-between items-center">
-                    <h1 className="text-2xl font-bold text-gray-900">Quiz History</h1>
-                </div>
+            
+            <div className="max-w-6xl mx-auto p-8 space-y-10 animate-in fade-in duration-500">
+                <header className="flex items-center gap-4">
+                    <div className="p-3 bg-slate-800 rounded-xl shadow-lg">
+                        <History className="w-8 h-8 text-white" />
+                    </div>
+                    <div>
+                        <h1 className="text-3xl font-black text-slate-800 tracking-tight">Quiz History</h1>
+                        <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">Review your past performance and feedback</p>
+                    </div>
+                </header>
 
-                <div className="bg-white shadow overflow-hidden sm:rounded-lg">
-                    <table className="min-w-full divide-y divide-gray-200">
-                        <thead className="bg-gray-50">
-                            <tr>
-                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quiz</th>
-                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Submitted At</th>
-                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Score</th>
-                                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody className="bg-white divide-y divide-gray-200">
-                            {initialAttempts.data.length > 0 ? (
-                                initialAttempts.data.map((attempt) => (
-                                    <tr key={attempt.id}>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="text-sm font-medium text-gray-900">{attempt.quiz?.title || 'Unknown Quiz'}</div>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                            {new Date(attempt.submitted_at).toLocaleString()}
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <div className="text-sm text-gray-900 font-semibold">
-                                                {attempt.total_score}
-                                            </div>
-                                            <div className="text-xs text-gray-500">
-                                                Obj: {attempt.objective_score} | Theory: {attempt.theory_score}
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap">
-                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
-                                                attempt.grading_status === 'completed' ? 'bg-green-100 text-green-800' : 
-                                                attempt.grading_status === 'failed' ? 'bg-red-100 text-red-800' : 
-                                                'bg-yellow-100 text-yellow-800'
-                                            }`}>
-                                                {attempt.grading_status.toUpperCase()}
-                                            </span>
-                                        </td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                            <Link href={`/quiz/attempts/${attempt.id}`}>
-                                                <Button variant="outline" size="sm">
-                                                    Review Results
-                                                </Button>
-                                            </Link>
+                <Card className="border-slate-200 shadow-sm overflow-hidden rounded-2xl">
+                    <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-slate-200">
+                            <thead className="bg-slate-50/50">
+                                <tr>
+                                    <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Quiz Information</th>
+                                    <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Submitted At</th>
+                                    <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Performance</th>
+                                    <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Status</th>
+                                    <th className="px-8 py-5 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="bg-white divide-y divide-slate-100">
+                                {initialAttempts.data.length > 0 ? (
+                                    initialAttempts.data.map((attempt) => (
+                                        <tr key={attempt.id} className="hover:bg-slate-50/50 transition-colors group">
+                                            <td className="px-8 py-6 whitespace-nowrap">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center">
+                                                        <Award className="w-5 h-5 text-primary" />
+                                                    </div>
+                                                    <div>
+                                                        <div className="text-sm font-black text-slate-700 group-hover:text-primary transition-colors">{attempt.quiz?.title || 'Unknown Quiz'}</div>
+                                                        <div className="text-[10px] text-slate-400 font-bold uppercase">ID: {attempt.id}</div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="px-8 py-6 whitespace-nowrap">
+                                                <div className="flex items-center gap-2 text-sm text-slate-600 font-medium">
+                                                    <Calendar className="w-4 h-4 text-slate-300" />
+                                                    {new Date(attempt.submitted_at).toLocaleDateString()}
+                                                </div>
+                                                <div className="text-[10px] text-slate-400 font-bold ml-6">
+                                                    {new Date(attempt.submitted_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                </div>
+                                            </td>
+                                            <td className="px-8 py-6 whitespace-nowrap">
+                                                <div className="text-lg font-black text-slate-800">
+                                                    {attempt.total_score}
+                                                </div>
+                                                <div className="text-[9px] font-black text-slate-400 uppercase tracking-wider">
+                                                    Obj: {attempt.objective_score} | Theory: {attempt.theory_score}
+                                                </div>
+                                            </td>
+                                            <td className="px-8 py-6 whitespace-nowrap">
+                                                <Badge className={`font-black text-[9px] tracking-widest px-3 py-1 rounded-full uppercase ${
+                                                    attempt.grading_status === 'completed' ? 'bg-lime-50 text-lime-700 border-lime-200' : 
+                                                    attempt.grading_status === 'failed' ? 'bg-red-50 text-red-700 border-red-200' : 
+                                                    'bg-amber-50 text-amber-700 border-amber-200'
+                                                }`} variant="outline">
+                                                    {attempt.grading_status}
+                                                </Badge>
+                                            </td>
+                                            <td className="px-8 py-6 whitespace-nowrap text-right">
+                                                <Link href={`/quiz/attempts/${attempt.id}`}>
+                                                    <Button variant="outline" size="sm" className="h-9 px-4 rounded-xl border-slate-200 font-bold text-xs text-slate-600 hover:bg-primary hover:text-white hover:border-primary transition-all">
+                                                        Review <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                                                    </Button>
+                                                </Link>
+                                            </td>
+                                        </tr>
+                                    ))
+                                ) : (
+                                    <tr>
+                                        <td colSpan={5} className="px-8 py-20 text-center">
+                                            <History className="w-12 h-12 text-slate-200 mx-auto mb-4" />
+                                            <p className="text-slate-400 font-medium italic">You haven't attempted any quizzes yet.</p>
                                         </td>
                                     </tr>
-                                ))
-                            ) : (
-                                <tr>
-                                    <td colSpan={5} className="px-6 py-10 text-center text-gray-500">
-                                        You haven't attempted any quizzes yet.
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </Card>
 
                 {/* Pagination */}
-                <div className="flex justify-center gap-2 mt-4">
+                <div className="flex justify-center items-center gap-2 pt-4">
                     {initialAttempts.links.map((link, i) => (
                         <Link
                             key={i}
                             href={link.url || '#'}
-                            className={`px-3 py-1 rounded border ${link.active ? 'bg-blue-600 text-white' : 'bg-white text-gray-700'} ${!link.url && 'opacity-50 cursor-not-allowed'}`}
+                            className={`min-w-[40px] h-10 flex items-center justify-center rounded-xl border-2 font-black text-xs transition-all ${
+                                link.active 
+                                ? 'bg-primary border-primary text-white shadow-lg shadow-blue-100' 
+                                : 'bg-white border-slate-100 text-slate-400 hover:border-primary hover:text-primary'
+                            } ${!link.url && 'opacity-30 cursor-not-allowed pointer-events-none'}`}
                             dangerouslySetInnerHTML={{ __html: link.label }}
                         />
                     ))}
                 </div>
             </div>
-        </AuthLayout>
+        </AppLayout>
     );
 }

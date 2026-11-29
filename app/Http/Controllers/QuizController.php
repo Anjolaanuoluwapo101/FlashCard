@@ -8,7 +8,6 @@ use App\Services\ChunkQuestionGeneratorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -61,16 +60,13 @@ class QuizController extends Controller
         $negativeMarking = $request->input('negative_marking', false);
         $negativePointsPerQuestion = $request->input('negative_points_per_question', 0);
 
-        $now = Carbon::now();
-        $endTime = $timeLimit ? $now->copy()->addMinutes($timeLimit) : null;
-
-        $startTime = $request->input('start_time', $now);
-        $endTime = $request->input('end_time', $endTime);
+        $startTime = $request->input('start_time');
+        $endTime = $request->input('end_time');
 
         $quiz = Quiz::create([
             'user_id' => $user->id,
             'chunk_ids' => $chunkIds,
-            'passcode' => $passcode,
+            'passcode' => $passcode ? \Illuminate\Support\Facades\Hash::make($passcode) : null,
             'title' => $request->input('title'),
             'description' => $request->input('description'),
             'link_id' => Str::uuid()->toString(),
@@ -117,29 +113,52 @@ class QuizController extends Controller
         if (!$quiz) {
             return response()->json(['message' => 'Quiz not found'], 404);
         }
-        // Check passcode if set
+        
+        // Check passcode if set (Hashed check)
         if ($quiz->passcode) {
             $providedPasscode = $request->input('passcode');
-            if ($providedPasscode !== $quiz->passcode) {
+            if (!$providedPasscode || !\Illuminate\Support\Facades\Hash::check($providedPasscode, $quiz->passcode)) {
                 return response()->json(['message' => 'Invalid passcode'], 403);
             }
         }
-        // Check time limits
+        
+        // Check availability window
         $now = Carbon::now();
         if ($quiz->start_time && $now->lt($quiz->start_time)) {
-            return response()->json(['message' => 'Quiz not started yet'], 403);
+            return response()->json(['message' => 'Quiz not started yet', 'starts_at' => $quiz->start_time->toDateTimeString()], 403);
         }
         if ($quiz->end_time && $now->gt($quiz->end_time)) {
-            return response()->json(['message' => 'Quiz expired'], 403);
+            return response()->json(['message' => 'Quiz expired', 'expired_at' => $quiz->end_time->toDateTimeString()], 403);
         }
+
+        // --- Live Attempt Timer Logic ---
+        $timeLeft = null;
+        if ($quiz->time_limit) {
+            // Find or create a draft to track the start time
+            $draft = QuestionDraft::firstOrCreate(
+                ['user_id' => $user->id, 'quiz_id' => $quiz->id],
+                ['objective_answers' => [], 'theory_answers' => []]
+            );
+            
+            $startTime = $draft->created_at;
+            $elapsedSeconds = $now->diffInSeconds($startTime);
+            $totalAllowedSeconds = $quiz->time_limit * 60;
+            $timeLeft = $totalAllowedSeconds - $elapsedSeconds;
+
+            if ($timeLeft <= 0) {
+                return response()->json(['message' => 'Time limit exceeded', 'time_up' => true], 403);
+            }
+        }
+        // --- End Timer Logic ---
+
         $format = $quiz->question_format;
         $chunkIds = $quiz->chunk_ids;
         if (empty($chunkIds)) {
             return response()->json(['message' => 'No chunks in quiz'], 404);
         }
 
-        $page = max(1, (int) $request->input('page', 1)); //defaults to first page
-        $perPage = (int) $request->input('per_page', 5); // default 5 questions per page
+        $page = max(1, (int) $request->input('page', 1));
+        $perPage = (int) $request->input('per_page', 5);
         $offset = ($page - 1) * $perPage;
 
         // Fetch questions by chunk_ids
@@ -152,7 +171,6 @@ class QuizController extends Controller
             $totalQuestions = $query->count();
             $questionsPage = $query->skip($offset)->take($perPage)->get();
         } else { // mixed
-            // Portable Laravel approach using unionAll()
             $objectiveQuery = ObjectiveQuestion::select('id', DB::raw("'objective' as type"), 'created_at')
                 ->whereIn('file_chunk_question_id', $chunkIds);
             $theoryQuery = TheoryQuestion::select('id', DB::raw("'theory' as type"), 'created_at')
@@ -178,16 +196,13 @@ class QuizController extends Controller
         $hasPrevPage = $page > 1;
         $totalPages = (int) ceil($totalQuestions / $perPage);
 
-        // Find the chunk for the current question (for backward compatibility in response)
         $currentQuestion = $questionsPage->first();
         $currentChunk = null;
         if ($currentQuestion) {
             $currentChunk = FileChunkQuestion::find($currentQuestion->file_chunk_question_id);
         }
 
-        // --- Progress Tracking Logic ---
         $progress = $this->getQuizProgress($quiz, $user, $format);
-        // --- End Progress Tracking ---
 
         return response()->json([
             'quiz' => [
@@ -197,6 +212,7 @@ class QuizController extends Controller
                 'link_id' => $quiz->link_id,
                 'question_format' => $quiz->question_format,
                 'time_limit' => $quiz->time_limit,
+                'time_left' => $timeLeft, // Return seconds left
                 'start_time' => $quiz->start_time ? $quiz->start_time->toDateTimeString() : null,
                 'end_time' => $quiz->end_time ? $quiz->end_time->toDateTimeString() : null,
             ],
@@ -210,6 +226,7 @@ class QuizController extends Controller
                 'id' => $currentChunk ? $currentChunk->id : null,
                 'start' => $currentChunk ? $currentChunk->start_position : null,
                 'stop' => $currentChunk ? $currentChunk->stop_position : null,
+                'summary' => $currentChunk ? $currentChunk->summary : null,
                 'questions' => $questionsPage,
                 'format' => $format,
             ],
@@ -224,15 +241,45 @@ class QuizController extends Controller
 
         // Get all quizzes created by the user
         $quizzes = Quiz::where('user_id', $user->id)->get();
+        $now = Carbon::now();
 
-        // For each quiz, get its chunk_ids (array of FileChunkQuestion IDs)
+        // For each quiz, get its chunk_ids and append computed statuses
         foreach ($quizzes as $quiz) {
             $chunkIds = $quiz->chunk_ids; // This is an array
-            if (!is_array($chunkIds)) {
-                continue;
+            if (is_array($chunkIds)) {
+                $quiz['file_chunk_questions'] = FileChunkQuestion::whereIn('id', $chunkIds)->get();
+            } else {
+                $quiz['file_chunk_questions'] = [];
             }
-            $fileChunkQuestions = FileChunkQuestion::whereIn('id', $chunkIds)->get();
-            $quiz['file_chunk_questions'] = $fileChunkQuestions; // Add to quiz object
+
+            // 1. Availability Status
+            $availabilityStatus = 'active';
+            if ($quiz->start_time && $now->lt($quiz->start_time)) {
+                $availabilityStatus = 'scheduled';
+            } elseif ($quiz->end_time && $now->gt($quiz->end_time)) {
+                $availabilityStatus = 'expired';
+            }
+            $quiz['availability_status'] = $availabilityStatus;
+
+            // 2. Passcode Flag
+            $quiz['requires_passcode'] = !empty($quiz->passcode);
+
+            // 3. Attempt Status
+            $attempt = QuizAttempt::where('user_id', $user->id)
+                ->where('quiz_id', $quiz->id)
+                ->where('status', 'submitted')
+                ->first();
+            
+            $quiz['is_attempted'] = !!$attempt;
+            if ($attempt) {
+                $quiz['attempt_id'] = $attempt->id;
+            }
+
+            // 4. Draft Status
+            $draft = QuestionDraft::where('user_id', $user->id)
+                ->where('quiz_id', $quiz->id)
+                ->first();
+            $quiz['has_draft'] = !!$draft;
         }
 
         return response()->json(['quizzes' => $quizzes]);
@@ -473,6 +520,16 @@ class QuizController extends Controller
         if (!is_array($progress) || !isset($progress["total_questions"], $progress["attempted_questions"])) {
             return response()->json(["message" => "Could not determine quiz progress."], 500);
         }
+
+        // --- Time Limit Validation on Submission ---
+        $draft = QuestionDraft::where('user_id', $user->id)->where('quiz_id', $quiz->id)->first();
+        if ($quiz->time_limit && $draft) {
+            $maxSubmissionTime = $draft->created_at->addMinutes($quiz->time_limit)->addSeconds(30); // 30s grace period
+            if (now()->gt($maxSubmissionTime)) {
+                return response()->json(["message" => "Time limit exceeded. Submission rejected.", "time_up" => true], 403);
+            }
+        }
+        // --- End Time Validation ---
 
         $forceSubmit = $request->input("force", false);
         $allAttempted = $progress["attempted_questions"] >= $progress["total_questions"];

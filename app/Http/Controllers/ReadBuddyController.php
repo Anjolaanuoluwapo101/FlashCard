@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Note; // ADD THIS LINE
+use App\Models\Drawing;
 use Illuminate\Http\Request;
-use App\Services\CacheService;
+use App\Services\CacheService; // CacheService might still be used for other things
 use Illuminate\Support\Facades\Auth;
 
 class ReadBuddyController extends Controller
@@ -15,27 +17,153 @@ class ReadBuddyController extends Controller
         $this->cache = $cache;
     }
 
-    // Save notes for a PDF, scoped to the user
-    public function saveNotes(Request $request)
+    /**
+     * Store a newly created note in storage.
+     */
+    public function storeNote(Request $request)
     {
         $request->validate([
-            'pdf_key' => 'required|string',
-            'notes' => 'required|array',
+            'file_key' => 'required|string',
+            'page_index' => 'required|integer',
+            'content' => 'required|string',
+            'rectangles' => 'nullable|array',
+            'quote' => 'nullable|string',
+            'color' => 'nullable|string',
         ]);
-        $userId = $request->user()->id;
-        $cacheKey = "readbuddy:notes:user:{$userId}:{$request->pdf_key}";
-        $this->cache->put($cacheKey, $request->notes, 60 * 60 * 24 * 30); // 30 days
-        return response()->json(['status' => 'ok']);
+
+        $note = Note::create([
+            'user_id' => $request->user()->id,
+            'file_key' => $request->file_key,
+            'page_index' => $request->page_index,
+            'content' => $request->content,
+            'rectangles' => $request->rectangles,
+            'quote' => $request->quote,
+            'color' => $request->color,
+        ]);
+
+        return response()->json([
+            'status' => 'ok',
+            'note' => [
+                'id' => $note->id,
+                'pageIndex' => $note->page_index,
+                'content' => $note->content,
+                'rectangles' => $note->rectangles,
+                'quote' => $note->quote,
+                'color' => $note->color,
+            ], // Return the created note with its ID
+        ], 201);
     }
 
-    // Load notes for a PDF, scoped to the user
+    /**
+     * Update the specified note in storage.
+     */
+    public function updateNote(Request $request, Note $note)
+    {
+        // Ensure the authenticated user owns the note
+        if ($request->user()->id !== $note->user_id) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $request->validate([
+            'page_index' => 'required|integer',
+            'content' => 'required|string',
+            'rectangles' => 'nullable|array',
+            'quote' => 'nullable|string',
+            'color' => 'nullable|string',
+        ]);
+
+        $note->update([
+            'page_index' => $request->page_index,
+            'content' => $request->content,
+            'rectangles' => $request->rectangles,
+            'quote' => $request->quote,
+            'color' => $request->color,
+        ]);
+
+        return response()->json([
+            'status' => 'ok', 
+            'note' => [
+                'id' => $note->id,
+                'pageIndex' => $note->page_index,
+                'content' => $note->content,
+                'rectangles' => $note->rectangles,
+                'quote' => $note->quote,
+                'color' => $note->color,
+            ]
+        ]);
+    }
+
+    /**
+     * Remove the specified note from storage.
+     */
+    public function destroyNote(Request $request, Note $note)
+    {
+        // Ensure the authenticated user owns the note
+        if ($request->user()->id !== $note->user_id) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $note->delete();
+
+        return response()->json(['status' => 'ok', 'message' => 'Note deleted successfully']);
+    }
+
+    // Load notes for a PDF, scoped to the user (keep this)
     public function loadNotes(Request $request, $pdf_key)
     {
         $userId = $request->user()->id;
-        $cacheKey = "readbuddy:notes:user:{$userId}:{$pdf_key}";
-        $notes = $this->cache->remember($cacheKey, 60 * 60 * 24 * 30, function () {
-            return [];
-        });
-        return response()->json(['notes' => $notes]);
+
+        $notes = Note::where('user_id', $userId)
+            ->where('file_key', $pdf_key)
+            ->get(['id', 'page_index', 'content', 'rectangles', 'quote', 'color']) // Include quote and color
+            ->map(function ($note) {
+                // Reformat to match the frontend's expected structure
+                return [
+                    'id' => $note->id,
+                    'pageIndex' => $note->page_index,
+                    'content' => $note->content,
+                    'rectangles' => $note->rectangles, // Will be cast from JSON to array
+                    'quote' => $note->quote,
+                    'color' => $note->color,
+                ];
+            });
+
+        return response()->json(['notes' => $notes->toArray()]);
+    }
+
+    public function storeDrawing(Request $request)
+    {
+        $request->validate([
+            'file_key' => 'required|string',
+            'page_index' => 'required|integer',
+            'paths' => 'present|nullable|array',
+        ]);
+
+        $drawing = Drawing::updateOrCreate(
+            [
+                'user_id' => $request->user()->id,
+                'file_key' => $request->file_key,
+                'page_index' => $request->page_index,
+            ],
+            [
+                'paths' => $request->paths,
+            ]
+        );
+
+        return response()->json(['status' => 'ok', 'drawing' => $drawing]);
+    }
+
+    public function loadDrawings(Request $request, $pdf_key)
+    {
+        $drawings = Drawing::where('user_id', $request->user()->id)
+            ->where('file_key', $pdf_key)
+            ->get();
+
+        $pageDrawings = [];
+        foreach ($drawings as $drawing) {
+            $pageDrawings[$drawing->page_index] = $drawing->paths ?? [];
+        }
+
+        return response()->json(['drawings' => $pageDrawings]);
     }
 }

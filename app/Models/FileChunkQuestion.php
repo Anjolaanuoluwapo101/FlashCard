@@ -15,6 +15,7 @@ class FileChunkQuestion extends Model
         'user_id',
         'start_position',
         'stop_position',
+        'summary',
         // 'questions', // JSON
     ];
 

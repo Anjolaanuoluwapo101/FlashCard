@@ -26,7 +26,7 @@ class PPTX extends Model
     protected function storedPdfFilePath(): Attribute
     {
         return Attribute::make(
-            get: fn($value) => $value ? $_SERVER['HTTP_HOST'] . Storage::url($value) : null
+            get: fn($value) => $value ? Storage::disk('s3')->url($value) : null
         );
     }
 

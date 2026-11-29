@@ -84,7 +84,7 @@ class FileConversionService
                     $pdfContent = $this->client->get($fileUrl)->getBody()->getContents();
                     $uniqueName = uniqid('converted_', true) . '.pdf';
                     $storagePath = 'originals/' . $uniqueName;
-                    Storage::disk('local')->put($storagePath, $pdfContent);
+                    Storage::put($storagePath, $pdfContent);
                     Log::info('PDF stored', ['storagePath' => $storagePath]);
                     return $storagePath;
                 }

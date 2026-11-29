@@ -178,11 +178,11 @@ class FileHandler extends Controller
                     case 'pdf':
                         // Store the original PDF
                         $pdfStoragePath = 'originals/' . Str::uuid()->toString() . '.pdf';
-                        Storage::disk('local')->putFileAs('originals', $file, basename($pdfStoragePath));
+                        Storage::putFileAs('originals', $file, basename($pdfStoragePath));
                         $text = $this->pdfReader->extractText($tempPath);
                         $uniqueName = Str::uuid()->toString() . '.txt';
                         $textFilePath = 'processed_texts/' . $uniqueName;
-                        Storage::disk('local')->put($textFilePath, $text);
+                        Storage::put($textFilePath, $text);
                         $existing = PDF::create([
                             'user_id' => $user->id,
                             'unique_name' => $uniqueName,
@@ -201,7 +201,7 @@ class FileHandler extends Controller
                             'pdf_file_path' => Storage::url($pdfStoragePath),
                             'existing' => $existing,
                         ];
-                        Storage::disk('local')->delete($tempPath);
+                        Storage::delete($tempPath);
                         break;
                     case 'pptx':
                         // Convert to PDF using the service
@@ -209,7 +209,7 @@ class FileHandler extends Controller
                         $text = $this->pptxReader->extractText($tempPath);
                         $uniqueName = Str::uuid()->toString() . '.txt';
                         $textFilePath = 'processed_texts/' . $uniqueName;
-                        Storage::disk('local')->put($textFilePath, $text);
+                        Storage::put($textFilePath, $text);
                         $existing = PPTX::create([
                             'user_id' => $user->id,
                             'unique_name' => $uniqueName,
@@ -228,7 +228,7 @@ class FileHandler extends Controller
                             'pdf_file_path' => $convertedPdfPath ? Storage::url($convertedPdfPath) : null,
                             'existing' => $existing,
                         ];
-                        Storage::disk('local')->delete($tempPath);
+                        Storage::delete($tempPath);
                         break;
                     case 'docx':
                         // Convert to PDF using the service
@@ -236,7 +236,7 @@ class FileHandler extends Controller
                         $text = $this->docxReader->extractText($tempPath);
                         $uniqueName = Str::uuid()->toString() . '.txt';
                         $textFilePath = 'processed_texts/' . $uniqueName;
-                        Storage::disk('local')->put($textFilePath, $text);
+                        Storage::put($textFilePath, $text);
                         $existing = DOCX::create([
                             'user_id' => $user->id,
                             'unique_name' => $uniqueName,
@@ -255,7 +255,7 @@ class FileHandler extends Controller
                             'pdf_file_path' => $convertedPdfPath ? Storage::url($convertedPdfPath) : null,
                             'existing' => $existing,
                         ];
-                        Storage::disk('local')->delete($tempPath);
+                        Storage::delete($tempPath);
                         break;
                     case 'ppt':
                         $results[$index] += [
@@ -384,7 +384,7 @@ class FileHandler extends Controller
         }
 
         // Use the service method for chunking
-        $chunks = $this->chunkQuestionGenerator->generateAllChunksForFile($fileModel, 1000);
+        $chunks = $this->chunkQuestionGenerator->generateAllChunksForFile($fileModel);
         if ($chunks == []) {
             return response()->json(['message' => 'No More Chunks'], 404);
         }

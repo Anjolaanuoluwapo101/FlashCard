@@ -1,6 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Head, Link } from '@inertiajs/react';
+import AppLayout from '@/layouts/app-layout';
 import PDFReader from '@/components/pdf/PDFReader';
+import { Card, CardContent } from '@/components/ui/card';
+import { FileText, BookOpen, ChevronLeft, Loader2 } from 'lucide-react';
+import FileStatusDisplay from '@/components/common/FileStatusDisplay';
+import { Button } from '@/components/ui/button';
 
+// --- TYPES ---
+
+/**
+ * Represents a document in the user's library.
+ */
 interface File {
     id: number;
     file_type: string;
@@ -10,103 +21,193 @@ interface File {
     fileChunkQuestions: any[];
 }
 
+/**
+ * ReadBuddy Component: The main dashboard for the PDF library.
+ * Allows users to browse their uploaded documents and launch the reader.
+ */
 export default function ReadBuddy() {
-    const [pdf, setPdf] = useState<string | File>("https://www.orimi.com/pdf-test.pdf");
-    const [files, setFiles] = useState<File[]>();
-    const [selectedFile, setSelectedFile] = useState<File>();
-    const [message, setMessage] = useState('');
+    // --- STATE ---
+    const [files, setFiles] = useState<File[]>([]);
+    const [selectedFile, setSelectedFile] = useState<File | undefined>();
+    const [errorMessage, setErrorMessage] = useState('');
+    const [isFetchingFiles, setIsFetchingFiles] = useState(true);
 
-    const handleHighlight = (data: any) => {
-        console.log('User highlighted:', data.text);
-    };
+    /**
+     * fetchFiles: Retrieves the list of all documents from the server.
+     * Categorizes them (PDF, PPT, DOC, etc.) into a flat array for display.
+     */
+    const fetchFiles = useCallback(async () => {
+        setIsFetchingFiles(true);
+        setErrorMessage('');
 
-    useEffect(() => {
-        fetch('/file/list', {
-            headers: { 'Accept': 'application/json' },
-            credentials: 'include',
-        })
-            .then(res => res.json())
-            .then(data => {
-                const allFiles: File[] = [];
-                const addFiles = (arr: any[], type: string) => {
-                    arr.forEach(f => allFiles.push({
-                        ...f,
-                    }));
-                };
-                addFiles(data.pdfs || [], 'PDF');
-                addFiles(data.ppts || [], 'PPT');
-                addFiles(data.pptxs || [], 'PPTX');
-                addFiles(data.docs || [], 'DOC');
-                addFiles(data.docxs || [], 'DOCX');
-                setFiles(allFiles);
-                console.log(allFiles);
-            })
-            .catch(() => setMessage('Failed to load files.'));
+        try {
+            const response = await fetch('/file/list', {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'include',
+            });
+
+            if (!response.ok) throw new Error('Failed to reach the library server.');
+
+            const data = await response.json();
+            const allFiles: File[] = [];
+
+            /** Helper to flatten nested file objects from different database tables */
+            const addFiles = (arr: any[], type: string) => {
+                arr.forEach(f => allFiles.push({
+                    ...f,
+                    file_type: f.file_type || type,
+                }));
+            };
+
+            addFiles(data.pdfs || [], 'PDF');
+            addFiles(data.ppts || [], 'PPT');
+            addFiles(data.pptxs || [], 'PPTX');
+            addFiles(data.docs || [], 'DOC');
+            addFiles(data.docxs || [], 'DOCX');
+
+            setFiles(allFiles);
+        } catch (err: any) {
+            console.error('Library Load Error:', err);
+            setErrorMessage(err.message || 'Unable to load documents. Please try again.');
+        } finally {
+            setIsFetchingFiles(false);
+        }
     }, []);
 
-    const handleFileSelect = (file: File) => {
-        console.log('Selected file:', file);
-        setSelectedFile(file);
-    };
+    // Initial load
+    useEffect(() => {
+        fetchFiles();
+    }, [fetchFiles]);
 
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) setPdf(file);
-    };
+    // --- HANDLERS ---
+
+    /** Launches the reader view for a specific document */
+    const handleFileSelect = useCallback((file: File) => {
+        setSelectedFile(file);
+    }, []);
+
+    /** Closes the reader and returns to the library list */
+    const handleBackToLibrary = useCallback(() => {
+        setSelectedFile(undefined);
+    }, []);
+
+    // --- MEMOIZED UI BLOCKS ---
+
+    /** 
+     * Memoizing the file grid prevent re-calculating the entire list 
+     * unless the files array or loading state actually changes.
+     */
+    const fileGrid = useMemo(() => (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <FileStatusDisplay
+                isLoading={isFetchingFiles}
+                hasFiles={files && files.length > 0}
+                loadingMessage="Opening your vault..."
+                emptyMessage="Your library is empty."
+                emptyIcon={BookOpen}
+                emptyCallToAction={
+                    <Link href="/file/upload"  className="text-[10px] font-black uppercase tracking-widest text-primary hover:text-blue-700 transition-colors mt-2 block">Upload a file</Link>
+                }
+                statusCardClassName="col-span-full py-20 rounded-[2rem]"
+            >
+                {files.map((file) => (
+                    <Card
+                        key={`${file.file_type}-${file.id}`}
+                        className="cursor-pointer border-slate-200 hover:border-primary hover:shadow-lg transition-all group overflow-hidden rounded-[1.5rem] animate-in fade-in slide-in-from-bottom-2 duration-300"
+                        onClick={() => handleFileSelect(file)}
+                    >
+                        <div className="h-2 w-full bg-slate-100 group-hover:bg-primary transition-colors"></div>
+                        <CardContent className="p-6 flex flex-col gap-4">
+                            <div className="w-12 h-12 bg-blue-50 text-primary rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
+                                <FileText className="w-6 h-6" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <h3 className="font-bold text-slate-800 truncate text-lg" title={file.original_name}>
+                                    {file.original_name || 'Unnamed Document'}
+                                </h3>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-2 flex items-center gap-1.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                                    {file.file_type.split('\\').pop()}
+                                </p>
+                            </div>
+                        </CardContent>
+                    </Card>
+                ))}
+            </FileStatusDisplay>
+        </div>
+    ), [files, isFetchingFiles, handleFileSelect]);
 
     return (
-        <div className="flex flex-col">
-            <h1 className="text-3xl font-bold mb-6 text-center text-primary-foreground">ReadBuddy - PDF Reader</h1>
+        <AppLayout breadcrumbs={[{ title: 'Read Buddy', href: '/read-buddy' }]}>
+            <Head title={selectedFile ? `Reading: ${selectedFile.original_name}` : "Read Buddy"} />
+            
+            <div className="flex flex-col h-[calc(100vh-65px)] w-full font-sans">
+                {/* ERROR BANNER */}
+                {errorMessage && (
+                    <div className="p-4 bg-red-50 text-red-700 border-b border-red-200 text-center font-bold text-sm w-full shrink-0 animate-in slide-in-from-top duration-300">
+                        {errorMessage}
+                    </div>
+                )}
 
-            <div className="mb-6">
-                <label className="block mb-2 font-semibold text-secondary-foreground" htmlFor="fileInput">
-                    Upload a PDF file
-                </label>
-                <input
-                    id="fileInput"
-                    type="file"
-                    accept="application/pdf"
-                    onChange={handleFileChange}
-                    className="block w-full rounded-md border border-border bg-background px-3 py-2 text-foreground shadow-sm placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none transition"
-                />
+                {!selectedFile ? (
+                    // --- LIBRARY VIEW ---
+                    <div className="max-w-7xl mx-auto p-8 space-y-8 w-full overflow-y-auto custom-scrollbar animate-in fade-in duration-500">
+                        <header className="flex flex-col gap-2 mb-8">
+                            <div className="flex items-center gap-3">
+                                <div className="bg-primary text-white p-3 rounded-xl shadow-lg">
+                                    <BookOpen className="w-8 h-8" />
+                                </div>
+                                <div>
+                                    <h1 className="text-3xl font-black text-slate-800 tracking-tight">Library</h1>
+                                    <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">Select a document to begin your session</p>
+                                </div>
+                            </div>
+                        </header>
+
+                        {fileGrid}
+                    </div>
+                ) : (
+                    // --- READER VIEW ---
+                    <div className="flex flex-col flex-1 h-full w-full animate-in fade-in duration-300">
+                        {/* Session Header */}
+                        <div className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between shrink-0 shadow-sm z-10">
+                            <div className="flex items-center gap-4 min-w-0">
+                                <Button 
+                                    variant="outline" 
+                                    size="sm" 
+                                    onClick={handleBackToLibrary}
+                                    className="text-slate-600 hover:text-primary font-bold text-xs rounded-xl border-slate-200 hover:border-primary shadow-sm"
+                                >
+                                    <ChevronLeft className="w-4 h-4 mr-1" /> Back to Library
+                                </Button>
+                                <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+                                <div className="flex items-center gap-3 min-w-0 bg-blue-50/50 px-4 py-1.5 rounded-lg border border-blue-100 hidden sm:flex">
+                                    <FileText className="w-4 h-4 text-primary shrink-0" />
+                                    <span className="font-bold text-slate-700 truncate text-sm">
+                                        {selectedFile.original_name}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        {/* PDF Container */}
+                        <div className="flex-1 w-full relative overflow-hidden bg-slate-50/30">
+                            {selectedFile.stored_pdf_file_path ? (
+                                <PDFReader 
+                                    src={selectedFile.stored_pdf_file_path} 
+                                    pdfKey={selectedFile.id.toString()} 
+                                />
+                            ) : (
+                                <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-8 text-center bg-white">
+                                    <BookOpen className="w-16 h-16 text-slate-200 mb-4" />
+                                    <p className="text-lg font-medium text-slate-500">Document path is missing or invalid.</p>
+                                    <Button variant="ghost" onClick={handleBackToLibrary} className="mt-4 font-bold">Return to Library</Button>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
             </div>
-
-            {message && (
-                <div className="mb-4 p-3 bg-destructive text-destructive-foreground rounded-md text-center font-medium w-full max-w-md">
-                    {message}
-                </div>
-            )}
-
-            <div className="flex flex-col md:flex-row md:space-x-6 w-full max-w-6xl">
-                <div className="mb-6 md:mb-0 md:w-1/3">
-                    <h2 className="text-xl font-semibold mb-3 text-secondary-foreground">Available Files</h2>
-                    {files && files.length > 0 ? (
-                        <ul className="space-y-2 max-h-60 overflow-y-auto border border-border rounded-md p-3 bg-card">
-                            {files.map((file) => (
-                                <li key={file.id}>
-                                    <button
-                                        onClick={() => handleFileSelect(file)}
-                                        className={`w-full text-left px-4 py-2 rounded-md transition 
-                                        ${selectedFile && selectedFile.hash === file.hash ? 'bg-primary text-primary-foreground font-semibold' : 'hover:bg-muted hover:text-muted-foreground'}`}
-                                    >
-                                        {file.original_name}
-                                    </button>
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="text-muted-foreground italic">No files available.</p>
-                    )}
-                </div> {/* End of Available Files section */}
-
-                <div className="border rounded-md p-4 bg-card min-h-[400px] md:w-2/3">
-                    {selectedFile && selectedFile.stored_pdf_file_path ? (
-                        <PDFReader src={"http://" + selectedFile.stored_pdf_file_path} />
-                    ) : (
-                        <p className="text-muted-foreground text-center mt-20 italic">Select a file to view its content here.</p>
-                    )}
-                </div> {/* End of PDFReader section */}
-            </div> {/* End of flex-container */}
-        </div>
+        </AppLayout>
     );
 }

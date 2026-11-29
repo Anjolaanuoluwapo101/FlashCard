@@ -123,4 +123,6 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    'chunk_max_size' => env('CHUNK_MAX_SIZE', 2800),
+
 ];

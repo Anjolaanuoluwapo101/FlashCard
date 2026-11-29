@@ -17,7 +17,7 @@ class ChunkQuestionGeneratorService
 
     public function __construct(TextFileChunkReader $chunkReader, AIServiceInterface $aiService)
     {
-        $this->chunkReader = $chunkReader ?? new TextFileChunkReader(1000); // Default chunk size of 1000 characters
+        $this->chunkReader = $chunkReader;
         $this->aiService = $aiService;
     }
 
@@ -73,6 +73,32 @@ class ChunkQuestionGeneratorService
         if ($existing) {
             return $existing;
         }
+
+        // Generate detail-rich summary using Transformers
+        $summary = null;
+        try {
+            \Codewithkyrian\Transformers\Transformers::setup()
+                ->setCacheDir(storage_path('app/models/transformers'));
+                
+            $summarizer = \Codewithkyrian\Transformers\Pipelines\pipeline('summarization', 'Xenova/distilbart-cnn-6-6');
+
+            $result = $summarizer($chunk, [
+                'max_new_tokens' => 150,
+                'min_new_tokens' => 50,
+                'do_sample' => false,
+                'repetition_penalty' => 1.2,
+            ]);
+
+            if (isset($result[0]['summary_text'])) {
+                $summary = $result[0]['summary_text'];
+            } else {
+                $summary = substr($chunk, 0, 200) . '...';
+            }
+        } catch (\Exception $e) {
+            Log::error("Error generating summary for chunk: " . $e->getMessage());
+            $summary = substr($chunk, 0, 200) . '...';
+        }
+
         return FileChunkQuestion::create([
             'user_id' => request()->user()->id,
             'file_id' => $model->id,
@@ -80,6 +106,7 @@ class ChunkQuestionGeneratorService
             'file_hash' => $model->hash,
             'start_position' => $start,
             'stop_position' => $stop,
+            'summary' => $summary,
         ]);
     }
 
@@ -147,7 +174,7 @@ class ChunkQuestionGeneratorService
      * @return array<FileChunkQuestion>
      * Returns null if no more chunks can be generated(end of file) reached
      */
-    public function generateAllChunksForFile(Model $fileModel, int $chunkSize = 1000): array
+    public function generateAllChunksForFile(Model $fileModel, ?int $chunkSize = null): array
     {
         try {
             // Reset position to 0 to start chunking from beginning
@@ -168,7 +195,7 @@ class ChunkQuestionGeneratorService
             }
             return $chunks;
         } catch (\Exception $e) {
-            Log::error("Error at generateAllChunksForFile: " . $e->getMessage());
+            Log::error("Error generating chunks for file: " . $e->getMessage());
             return [];
         }
     }

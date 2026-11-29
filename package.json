@@ -59,10 +59,12 @@
         "laravel-vite-plugin": "^1.0",
         "lucide-react": "^0.475.0",
         "mammoth": "^1.9.1",
+        "pdfjs-dist": "3.11.174",
         "pptxgenjs": "^4.0.1",
         "pptxjs": "^0.0.0",
         "react": "^19.0.0",
         "react-dom": "^19.0.0",
+        "react-sketch-canvas": "^6.2.0",
         "tailwind-merge": "^3.0.1",
         "tailwindcss-animate": "^1.0.7",
         "typescript": "^5.7.2",
@@ -74,6 +76,6 @@
         "lightningcss-linux-x64-gnu": "^1.29.1"
     },
     "overrides": {
-        "pdfjs-dist": "^4.2.67"
+        "pdfjs-dist": "3.11.174"
     }
 }

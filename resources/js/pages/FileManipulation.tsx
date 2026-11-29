@@ -1,19 +1,19 @@
 import { useState, useEffect } from 'react';
 import { Head } from '@inertiajs/react';
-import AuthLayout from '@/layouts/auth-layout';
+import AppLayout from '@/layouts/app-layout';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import QuizCreation from '@/components/quiz/quizcreation';
-import QuizAttempt from '@/pages/QuizAttempt';
 import QuizzesList from '@/components/quiz/quizzeslist';
-import axios from 'axios';
+import { FileText, Layers, CheckCircle2, List, Loader2 } from 'lucide-react';
+import FileStatusDisplay from '@/components/common/FileStatusDisplay';
+import { Badge } from '@/components/ui/badge';
 
 interface File {
   id: number;
   file_type: string;
-  file_hash: string;
+  hash: string;
   original_name: string;
   fileChunkQuestions: Chunk[];
 }
@@ -23,32 +23,34 @@ interface Chunk {
   start_position: number;
   stop_position: number;
   format: string;
+  summary?: string;
 }
 
 export default function FileListAndChunkGeneration() {
   const [files, setFiles] = useState<File[]>([]);
+  const [isFetchingFiles, setIsFetchingFiles] = useState(true);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
   const [selectedChunks, setSelectedChunks] = useState<number[]>([]);
-  // const [format, setFormat] = useState<'objective' | 'theory' | 'mixed'>('objective');
   const [loadingChunks, setLoadingChunks] = useState(false);
   const [message, setMessage] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
+    setIsFetchingFiles(true);
     fetch('/file/list', {
       headers: { 'Accept': 'application/json' },
       credentials: 'include',
     })
       .then(res => res.json())
       .then(data => {
-        // Flatten all file types into a single array with type info
         const allFiles: File[] = [];
         const addFiles = (arr: any[], type: string) => {
           arr.forEach(f => allFiles.push({
             ...f,
             file_type: `App\\Models\\${type}`,
             original_name: f.original_name || '',
+            hash: f.hash || '', // Ensure hash is mapped
             fileChunkQuestions: f.file_chunk_questions || f.fileChunkQuestions || [],
           }));
         };
@@ -58,8 +60,12 @@ export default function FileListAndChunkGeneration() {
         addFiles(data.docs || [], 'DOC');
         addFiles(data.docxs || [], 'DOCX');
         setFiles(allFiles);
+        setIsFetchingFiles(false);
       })
-      .catch(() => setMessage('Failed to load files.'));
+      .catch(() => {
+        setMessage('Failed to load files.');
+        setIsFetchingFiles(false);
+      });
   }, []);
 
   const generateChunks = () => {
@@ -77,7 +83,6 @@ export default function FileListAndChunkGeneration() {
       body: JSON.stringify({
         file_id: selectedFile.id,
         file_type: selectedFile.file_type,
-        // format,
       }),
     })
       .then(res => res.json())
@@ -104,115 +109,166 @@ export default function FileListAndChunkGeneration() {
   };
 
   return (
-    <AuthLayout title="Files and Chunk Generation" description="List files and generate chunks for quiz creation">
-      <Head title="Files and Chunk Generation" />
-      <div>
-        <h2 className="text-lg font-semibold mb-2">Uploaded Files</h2>
-        {files.length === 0 && <p>No files uploaded yet.</p>}
-        <ul>
-          {files.map(file => (
-            <li key={file.file_hash} className={`cursor-pointer p-2 border rounded mb-1 ${selectedFile?.file_hash === file.file_hash ? 'bg-blue-100' : ''}`}
-              onClick={() => {
-                if (selectedFile?.file_hash === file.file_hash) {
-                  setSelectedFile(null);
-                  setChunks([]);
-                  setSelectedChunks([]);
-                } else {
-                  setSelectedFile(file);
-                  setChunks(file.fileChunkQuestions || []);
-                  setSelectedChunks([]);
-                }
-              }}>
-              {file.file_type} {file.original_name && `- ${file.original_name}`}
-            </li>
-          ))}
-        </ul>
-      </div>
+    <AppLayout breadcrumbs={[{ title: 'Manage Files', href: '/file/show' }]}>
+      <Head title="Files and Quiz Creation" />
+      
+      <div className="max-w-7xl mx-auto p-8 space-y-10">
+        <header className="flex flex-col gap-2">
+            <h1 className="text-3xl font-extrabold text-slate-800 tracking-tight">Quiz Creation Studio</h1>
+            <p className="text-slate-500">Transform your documents into interactive learning material.</p>
+        </header>
 
-      {/* Generate Chunks for a selected file */}
-      {selectedFile && (
-        <div className="mt-4">
-          <h3 className="text-md font-semibold mb-2">Generate Chunks for Selected File</h3>
-          {/* <div className="mb-2">
-            <Label htmlFor="format">Question Format</Label>
-            <br></br>
-            <select id="format" value={format} onChange={e => setFormat(e.target.value as any)} className="border rounded px-2 py-1">
-              <option value="objective">Objective</option>
-              <option value="theory">Theory</option>
-              <option value="mixed">Mixed</option>
-            </select>
-          </div> */}
-          <Button onClick={generateChunks} disabled={loadingChunks}>
-            {loadingChunks ? 'Generating...' : 'Generate Chunks'}
-          </Button>
-          {message && <p className="mt-2 text-green-600">{message}</p>}
-        </div>
-      )}
-
-      {/* Select Chunks required to generate quiz */}
-      {chunks.length > 0 && (
-        <div className="mt-6 bg-white p-4 rounded-lg border shadow-sm">
-          <h3 className="text-md font-semibold mb-3 flex items-center">
-            <span className="bg-blue-600 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">2</span>
-            Select Chunks for Quiz
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {chunks.map(chunk => (
-              <div key={chunk.id} 
-                className={`flex items-start p-3 border rounded-md transition-colors cursor-pointer hover:bg-gray-50 ${selectedChunks.includes(chunk.id) ? 'border-blue-500 bg-blue-50' : 'border-gray-200'}`}
-                onClick={() => toggleChunkSelection(chunk.id)}
-              >
-                <Checkbox
-                  id={`chunk-${chunk.id}`}
-                  checked={selectedChunks.includes(chunk.id)}
-                  onCheckedChange={() => {
-                    toggleChunkSelection(chunk.id);
-                  }}
-                  className="mt-1"
-                />
-                <div className="ml-3">
-                  <label htmlFor={`chunk-${chunk.id}`} className="font-medium text-sm cursor-pointer">
-                    Chunk {chunk.id}
-                  </label>
-                  <p className="text-xs text-gray-500 mt-1">
-                    Positions: {chunk.start_position.toLocaleString()} - {chunk.stop_position.toLocaleString()}
-                  </p>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+            {/* Step 1: Select File */}
+            <div className="lg:col-span-1 space-y-4">
+                <div className="flex items-center gap-3 mb-2">
+                    <div className="bg-primary text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold">1</div>
+                    <h2 className="text-xl font-bold text-slate-800">Select Document</h2>
                 </div>
-              </div>
-            ))}
-          </div>
-          {selectedChunks.length > 0 && (
-             <p className="mt-3 text-sm text-blue-600 font-medium">
-               {selectedChunks.length} chunk(s) selected
-             </p>
-          )}
+                
+                <div className="space-y-3">
+                    <FileStatusDisplay
+                        isLoading={isFetchingFiles}
+                        hasFiles={files.length > 0}
+                        loadingMessage="Loading documents..."
+                        emptyMessage="No files uploaded yet."
+                        emptyIcon={FileText} // Using FileText as a generic document icon for empty state
+                        statusCardClassName="py-12" // Add some padding to the empty state card
+                        childrenWrapperClassName="space-y-3" // Apply the original outer div classes
+                    >
+                        {files.map(file => (
+                            <Card
+                                key={`${file.file_type}-${file.id}`}
+                                className={`cursor-pointer transition-all border-slate-200 hover:border-primary/50 ${selectedFile?.id === file.id && selectedFile?.file_type === file.file_type ? 'ring-2 ring-primary border-primary bg-blue-50/30' : 'hover:bg-slate-50'}`}
+                                onClick={() => {
+                                    if (selectedFile?.id === file.id && selectedFile?.file_type === file.file_type) {
+                                        setSelectedFile(null);
+                                        setChunks([]);
+                                        setSelectedChunks([]);
+                                    } else {
+                                        setSelectedFile(file);
+                                        setChunks(file.fileChunkQuestions || []);
+                                        setSelectedChunks([]);
+                                    }
+                                }}
+                            >
+                                <CardContent className="p-4 flex items-center gap-4">
+                                    <div className={`p-2 rounded-lg ${selectedFile?.id === file.id && selectedFile?.file_type === file.file_type ? 'bg-primary text-white' : 'bg-slate-100 text-slate-400'}`}>
+                                        <FileText className="w-5 h-5" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <p className="font-bold text-slate-700 truncate text-sm">{file.original_name || 'Unnamed File'}</p>
+                                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{file.file_type.split('\\').pop()}</p>
+                                    </div>
+                                    {selectedFile?.id === file.id && selectedFile?.file_type === file.file_type && (
+                                        <CheckCircle2 className="text-primary w-5 h-5" />
+                                    )}
+                                </CardContent>
+                            </Card>
+                        ))}
+                    </FileStatusDisplay>                </div>
+
+                {selectedFile && chunks.length === 0 && (
+                    <div className="pt-4 animate-in fade-in slide-in-from-top-2">
+                        <Button 
+                            onClick={generateChunks} 
+                            disabled={loadingChunks}
+                            className="w-full bg-primary hover:bg-primary/90 text-white font-bold h-12 rounded-xl"
+                        >
+                            {loadingChunks ? 'Analyzing Document...' : 'Analyze & Generate Chunks'}
+                        </Button>
+                    </div>
+                )}
+            </div>
+
+            {/* Step 2: Select Chunks */}
+            <div className={`lg:col-span-2 space-y-6 transition-opacity duration-300 ${!selectedFile ? 'opacity-30 pointer-events-none' : 'opacity-100'}`}>
+                <div className="flex items-center gap-3 mb-2">
+                    <div className={`bg-primary text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold ${chunks.length === 0 ? 'bg-slate-300' : ''}`}>2</div>
+                    <h2 className="text-xl font-bold text-slate-800">Configure Quiz</h2>
+                </div>
+
+                {chunks.length > 0 ? (
+                    <Card className="border-slate-200 shadow-sm overflow-hidden">
+                        <CardHeader className="bg-slate-50/50 border-b border-slate-100">
+                            <CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                <Layers className="w-5 h-5 text-primary" />
+                                Available Chunks
+                            </CardTitle>
+                            <CardDescription>Select specific sections of the document to include in your quiz.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="p-6">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {chunks.map(chunk => (
+                                    <div 
+                                        key={chunk.id} 
+                                        className={`flex items-start p-4 border rounded-xl transition-all cursor-pointer hover:bg-slate-50 group ${selectedChunks.includes(chunk.id) ? 'border-primary bg-blue-50 ring-1 ring-primary' : 'border-slate-200'}`}
+                                        onClick={() => toggleChunkSelection(chunk.id)}
+                                    >
+                                        <Checkbox
+                                            id={`chunk-${chunk.id}`}
+                                            checked={selectedChunks.includes(chunk.id)}
+                                            onCheckedChange={() => toggleChunkSelection(chunk.id)}
+                                            className="mt-1 border-slate-300 data-[state=checked]:bg-primary"
+                                        />
+                                        <div className="ml-4 flex-1 min-w-0">
+                                            <label htmlFor={`chunk-${chunk.id}`} className="font-bold text-slate-700 cursor-pointer group-hover:text-primary transition-colors block">
+                                                Section {chunk.id}: {chunk.summary || 'General overview'}
+                                            </label>
+                                            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">
+                                                Range: {chunk.start_position.toLocaleString()} - {chunk.stop_position.toLocaleString()}
+                                            </p>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </CardContent>
+                    </Card>
+                ) : (
+                    <div className="bg-slate-100 rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center">
+                        <Layers className="w-12 h-12 text-slate-300 mx-auto mb-4" />
+                        <p className="text-slate-400 font-medium">Select a document first to view available sections.</p>
+                    </div>
+                )}
+
+                {/* Step 3: Quiz Creation Component */}
+                {selectedChunks.length > 0 && (
+                    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                        <Card className="border-primary/20 shadow-md bg-white overflow-hidden ring-1 ring-primary/10">
+                            <CardHeader className="bg-blue-50/50 border-b border-blue-100">
+                                <CardTitle className="text-lg font-bold text-primary flex items-center gap-2">
+                                    <CheckCircle2 className="w-5 h-5" />
+                                    Step 3: Finalize Quiz
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="p-8">
+                                <QuizCreation 
+                                    chunkIds={selectedChunks} 
+                                    onQuizCreated={() => { 
+                                        setRefreshKey(prev => prev + 1);
+                                        setSelectedChunks([]);
+                                    }} 
+                                />
+                            </CardContent>
+                        </Card>
+                    </div>
+                )}
+            </div>
         </div>
-      )}
 
-      {/* Check for available quiz */}
-
-
-      {/* QuizCreation component integration */}
-      {selectedChunks.length > 0 && (
-        <div className="mt-8 border-t pt-8">
-          <h3 className="text-md font-semibold mb-4 flex items-center">
-            <span className="bg-blue-600 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">3</span>
-            Quiz Details
-          </h3>
-          <QuizCreation 
-            chunkIds={selectedChunks} 
-            onQuizCreated={() => { 
-              setRefreshKey(prev => prev + 1);
-              setSelectedChunks([]);
-            }} 
-          />
+        {/* Available Quizzes List */}
+        <div className="pt-10 border-t border-slate-200">
+            <header className="flex items-center justify-between mb-8">
+                <div className="flex items-center gap-3">
+                    <div className="bg-slate-800 text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold">
+                        <List className="w-4 h-4" />
+                    </div>
+                    <h2 className="text-2xl font-bold text-slate-800">Your Generated Quizzes</h2>
+                </div>
+            </header>
+            <QuizzesList key={refreshKey} />
         </div>
-      )}
-
-      {/* Shows the Quizzes that have been created... */}
-      <div className="mt-12 border-t pt-8">
-        <QuizzesList key={refreshKey} />
       </div>
-    </AuthLayout>
+    </AppLayout>
   );
 }

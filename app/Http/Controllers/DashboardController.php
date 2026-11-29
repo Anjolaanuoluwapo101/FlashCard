@@ -53,7 +53,9 @@ class DashboardController extends Controller
         // Get recent quiz attempts (last 5)
         $recentAttempts = QuizAttempt::where('user_id', $user->id)
             ->with('quiz:id,title')
-            ->orderBy('submitted_at', 'desc')
+            // ORDER BY submitted_at DESC NULLS LAST so completed attempts rank above in-progress (null) ones.
+            // Portable form: non-null (IS NULL = 0) sorts first, then by submitted_at DESC.
+            ->orderByRaw('submitted_at IS NULL, submitted_at DESC')
             ->limit(5)
             ->get()
             ->map(function ($attempt) {
@@ -70,18 +72,18 @@ class DashboardController extends Controller
         $recentFiles = [];
         foreach ($fileModels as $model) {
             if (class_exists($model)) {
-                $files = $model::where('user_id', $user->id)
-                    ->orderBy('created_at', 'desc')
-                    ->limit(5)
-                    ->get(['id', 'filename', 'created_at'])
-                    ->map(function ($file) use ($model) {
-                        return [
-                            'id' => $file->id,
-                            'filename' => $file->filename,
-                            'created_at' => $file->created_at,
-                            'file_type' => class_basename($model),
-                        ];
-                    });
+            $files = $model::where('user_id', $user->id)
+                ->orderBy('created_at', 'desc')
+                ->limit(5)
+                ->get(['id', 'original_name', 'created_at'])
+                ->map(function ($file) use ($model) {
+                    return [
+                        'id' => $file->id,
+                        'filename' => $file->original_name,
+                        'created_at' => $file->created_at,
+                        'file_type' => class_basename($model),
+                    ];
+                });
                 $recentFiles = array_merge($recentFiles, $files->toArray());
             }
         }
