@@ -59,6 +59,15 @@ class StudyBuddyController extends Controller
                 'current_mode' => $request->input('current_mode'),
                 'progress' => [],
             ]);
+        } else {
+            // Update mode if provided (resume with potentially different mode)
+            $requestedMode = $request->input('current_mode');
+            if ($requestedMode && $requestedMode !== $session->current_mode) {
+                $session->current_mode = $requestedMode;
+                $session->save();
+            }
+            // Reset to chunk 0 if resuming fresh (or keep current)
+            // User can always jump to a different chunk via jumpToSection
         }
         return response()->json([
             'session_id' => $session->id,
@@ -269,7 +278,8 @@ class StudyBuddyController extends Controller
      * @param  Request  $request
      * @param  int  $sessionId
      * @param  int  $step
-     * @param  string|null $filter ('unanswered', 'answered', 'all')
+     * @param  string|null $filter ('unanswered', 'answered', 'all', 'weak_only')
+     * @param  array|null $weakQuestionIds - IDs of questions answered incorrectly in last attempt
      * @return Response
      */
     public function nextQuestion(Request $request, $sessionId, $step, $filter = 'unanswered')
@@ -277,6 +287,7 @@ class StudyBuddyController extends Controller
         $user = $request->user();
         $step = max(1, (int) $step);
         $answerKey = '';
+        $weakQuestionIds = $request->input('weak_question_ids', []);
 
         $session = StudyBuddySession::where('id', $sessionId)
             ->where('user_id', $user->id)
@@ -284,7 +295,7 @@ class StudyBuddyController extends Controller
 
         $quiz = Quiz::where('id', $session->quiz_id)->firstOrFail();
         $chunkIds = $quiz->chunk_ids ?? [];
-        $currentChunkIndex = $session->current_chunk ?? 0;
+        $currentChunkIndex = $session->current_chunk_index ?? 0;
         $currentMode = $session->current_mode ?? 'objective';
 
         if ($currentMode === 'objective') {
@@ -308,53 +319,84 @@ class StudyBuddyController extends Controller
         $chunkCount = count($chunkIds);
         $chunkIndex = $currentChunkIndex;
 
-        while ($chunkIndex < $chunkCount) {
-            if (!isset($chunkIds[$chunkIndex])) {
-                break;
-            }
-            $chunkId = $chunkIds[$chunkIndex];
-            $chunk = $chunks->get($chunkId);
-            if (!$chunk) {
-                $chunkIndex++;
-                continue;
-            }
+        // Collect ALL questions across all chunks with their metadata for ordering
+        $allQuestionsWithMeta = [];
+        foreach ($chunkIds as $cid) {
+            $chunk = $chunks->get($cid);
+            if (!$chunk) continue;
 
-            // Efficiently get question IDs
-            $allQuestions = collect();
+            $chunkQuestions = collect();
             if ($currentMode === 'objective') {
-                $allQuestions = $chunk->objectiveQuestions;
+                $chunkQuestions = $chunk->objectiveQuestions;
             } else if ($currentMode === 'theory') {
-                $allQuestions = $chunk->theoryQuestions;
+                $chunkQuestions = $chunk->theoryQuestions;
             } else if ($currentMode === 'mixed') {
-                $allQuestions = $chunk->objectiveQuestions->merge($chunk->theoryQuestions);
+                $chunkQuestions = $chunk->objectiveQuestions->merge($chunk->theoryQuestions);
             }
 
-            // Filter questions based on $filter
-            if ($filter === 'answered') {
-                $filtered = $allQuestions->whereIn('id', $answeredIds)->values();
-            } else if ($filter === 'all') {
-                $filtered = $allQuestions->values();
-            } else { // 'unanswered' or default
-                $filtered = $allQuestions->whereNotIn('id', $answeredIds)->values();
-            }
+            foreach ($chunkQuestions as $q) {
+                $isWeak = in_array($q->id, $weakQuestionIds);
+                $complexity = QuestionComplexity::where('question_id', $q->id)
+                    ->where('question_type', $currentMode === 'mixed' ? ($q instanceof ObjectiveQuestion ? 'objective' : 'theory') : $currentMode)
+                    ->value('complexity') ?? 2;
 
-            if ($filtered->count() > 0) {
-                $nextQuestion = $filtered->get($step - 1); // step is 1-based
-                if ($nextQuestion) {
-                    if ($chunkIndex !== $currentChunkIndex) {
-                        $session->current_chunk = $chunkIndex;
-                        $session->save();
-                    }
-                    return response()->json([
-                        'question' => $nextQuestion,
-                        'chunk_index' => $chunkIndex,
-                        'mode' => $currentMode,
-                        'progress' => $session->progress ?? [],
-                    ], 200);
-                }
+                $allQuestionsWithMeta[] = [
+                    'question' => $q,
+                    'is_weak' => $isWeak,
+                    'complexity' => $complexity,
+                ];
             }
-            $chunkIndex++;
         }
+
+        // Filter based on $filter
+        $filtered = collect($allQuestionsWithMeta);
+        if ($filter === 'weak_only') {
+            $filtered = $filtered->where('is_weak', true);
+        } else if ($filter === 'answered') {
+            $filtered = $filtered->where(fn($item) => in_array($item['question']->id, $answeredIds));
+        } else if ($filter === 'all') {
+            // keep all
+        } else { // 'unanswered' or default
+            $filtered = $filtered->where(fn($item) => !in_array($item['question']->id, $answeredIds));
+        }
+
+        // Order: weak first, then complexity 1, then everything else (ascending complexity)
+        $filtered = $filtered->sortBy([
+            ['is_weak', 'desc'],           // weak questions first
+            ['complexity', 'asc'],         // complexity 1 before 2 before 3
+            ['question.id', 'asc'],        // stable ordering by ID
+        ])->values();
+
+        if ($filtered->count() > 0) {
+            $nextQuestion = $filtered->get($step - 1); // step is 1-based
+            if ($nextQuestion) {
+                $q = $nextQuestion['question'];
+                // Determine chunk index for this question
+                $questionChunkIndex = null;
+                foreach ($chunkIds as $index => $cid) {
+                    $chk = $chunks->get($cid);
+                    if ($chk && ($chk->objectiveQuestions->contains('id', $q->id) || $chk->theoryQuestions->contains('id', $q->id))) {
+                        $questionChunkIndex = $index;
+                        break;
+                    }
+                }
+
+                if ($questionChunkIndex !== null && $questionChunkIndex !== $currentChunkIndex) {
+                    $session->current_chunk_index = $questionChunkIndex;
+                    $session->save();
+                }
+
+                return response()->json([
+                    'question' => $q,
+                    'chunk_index' => $questionChunkIndex ?? $currentChunkIndex,
+                    'mode' => $currentMode,
+                    'progress' => $session->progress ?? [],
+                    'is_weak' => $nextQuestion['is_weak'],
+                    'complexity' => $nextQuestion['complexity'],
+                ], 200);
+            }
+        }
+
         return response()->json(['message' => 'No more questions.'], 404);
     }
 
@@ -395,7 +437,7 @@ class StudyBuddyController extends Controller
             'section_index' => 'required|integer|min:0'
         ]);
 
-        $session->current_chunk = $request->input('section_index');
+        $session->current_chunk_index = $request->input('section_index');
         $session->save();
 
         return response()->json(['success' => true]);
@@ -551,6 +593,29 @@ Respond ONLY with a valid JSON object in this exact format:
                 'answer' => $answer,
                 'is_correct' => $isCorrect,
                 'similarity' => $similarity,
+            ]
+        );
+
+        // --- Update question_complexity based on answer correctness ---
+        // Correct → increase complexity (toward 3, mastered)
+        // Wrong   → decrease complexity (toward 1, struggling)
+        $currentComplexity = QuestionComplexity::where('question_id', $questionId)
+            ->where('question_type', $actualType)
+            ->value('complexity') ?? 2;
+
+        if ($isCorrect === true) {
+            $newComplexity = min(3, $currentComplexity + 1);
+        } else {
+            $newComplexity = max(1, $currentComplexity - 1);
+        }
+
+        QuestionComplexity::updateOrCreate(
+            [
+                'question_id' => $questionId,
+                'question_type' => $actualType,
+            ],
+            [
+                'complexity' => $newComplexity,
             ]
         );
 

@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Log;
 use App\Models\ObjectiveQuestion;
 use App\Models\TheoryQuestion;
 use App\Models\QuizAttempt;
+use App\Models\QuizResponse;
 use App\Models\QuestionDraft;
 
 
@@ -572,13 +573,21 @@ class QuizController extends Controller
              // Record individual responses
             $this->recordQuizResponses($quizAttempt, $draft);
 
-            // Dispatch grading job
-            \App\Jobs\GradeQuizJob::dispatchSync($quizAttempt);
+        // Dispatch grading job
+        \App\Jobs\GradeQuizJob::dispatchSync($quizAttempt);
 
-            // --- Clear the draft ---
-            if ($draft) {
-                $draft->delete();
-            }
+        // --- Compute weak question set (incorrect answers) for Study Buddy sync ---
+        $weakQuestionIds = QuizResponse::where('quiz_attempt_id', $quizAttempt->id)
+            ->where('is_correct', false)
+            ->pluck('question_id')
+            ->unique()
+            ->values()
+            ->toArray();
+
+        // --- Clear the draft ---
+        if ($draft) {
+            $draft->delete();
+        }
 
 
         // --- Return a summary ---
@@ -589,6 +598,7 @@ class QuizController extends Controller
             "total_questions" => $progress["total_questions"],
             "submitted_at" => $quizAttempt->submitted_at->toDateTimeString(),
             "locked" => true,
+            "weak_question_ids" => $weakQuestionIds, // For Study Buddy weak-area drill
             "attempt" => [
                 "id" => $quizAttempt->id,
                 "status" => $quizAttempt->status,
