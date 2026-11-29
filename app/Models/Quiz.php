@@ -24,12 +24,14 @@ class Quiz extends Model
         'points_per_question',
         'negative_marking',
         'negative_points_per_question',
+        'allow_retake',
     ];
 
     protected $casts = [
         'chunk_ids' => 'array',
         'start_time' => 'datetime',
         'end_time' => 'datetime',
+        'allow_retake' => 'boolean',
     ];
 
     protected $appends = ['chunks'];

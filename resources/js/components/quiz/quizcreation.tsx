@@ -23,6 +23,7 @@ export default function QuizCreation({ chunkIds, onQuizCreated }: QuizCreationPr
   const [pointsPerQuestion, setPointsPerQuestion] = useState<number>(1);
   const [negativeMarking, setNegativeMarking] = useState<boolean>(false);
   const [negativePointsPerQuestion, setNegativePointsPerQuestion] = useState<number>(0);
+  const [allowRetake, setAllowRetake] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -59,6 +60,7 @@ export default function QuizCreation({ chunkIds, onQuizCreated }: QuizCreationPr
           points_per_question: pointsPerQuestion,
           negative_marking: negativeMarking,
           negative_points_per_question: negativeMarking ? negativePointsPerQuestion : 0,
+          allow_retake: allowRetake,
         }),
       });
       const data = await response.json();
@@ -211,6 +213,22 @@ export default function QuizCreation({ chunkIds, onQuizCreated }: QuizCreationPr
               onChange={e => setNegativePointsPerQuestion(Number(e.target.value))}
               className="border-red-200 focus:ring-red-400 h-10 max-w-[150px]"
             />
+          </div>
+        )}
+      </div>
+
+      <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
+        <div className="flex items-center space-x-3">
+          <Checkbox
+            id="allowRetake"
+            checked={allowRetake}
+            onCheckedChange={(checked: boolean) => setAllowRetake(checked)}
+          />
+          <Label htmlFor="allowRetake" className="font-bold text-slate-700 cursor-pointer">Allow Quiz Retakes</Label>
+        </div>
+        {allowRetake && (
+          <div className="animate-in slide-in-from-top-2 duration-200 pl-7">
+            <p className="text-xs text-slate-500">Students can retake this quiz multiple times.</p>
           </div>
         )}
       </div>

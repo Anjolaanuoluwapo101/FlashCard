@@ -47,6 +47,7 @@ class QuizController extends Controller
             'points_per_question' => 'nullable|integer|min:1',
             'negative_marking' => 'nullable|boolean',
             'negative_points_per_question' => 'nullable|integer|min:0',
+            'allow_retake' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -60,6 +61,7 @@ class QuizController extends Controller
         $pointsPerQuestion = $request->input('points_per_question', 1);
         $negativeMarking = $request->input('negative_marking', false);
         $negativePointsPerQuestion = $request->input('negative_points_per_question', 0);
+        $allowRetake = $request->boolean('allow_retake', false);
 
         $startTime = $request->input('start_time');
         $endTime = $request->input('end_time');
@@ -78,6 +80,7 @@ class QuizController extends Controller
             'points_per_question' => $pointsPerQuestion,
             'negative_marking' => $negativeMarking,
             'negative_points_per_question' => $negativePointsPerQuestion,
+            'allow_retake' => $allowRetake,
         ]);
 
         // Generate questions for the first chunk only, based on the selected format
@@ -501,13 +504,13 @@ class QuizController extends Controller
             return response()->json(["message" => "Quiz not found."], 404);
         }
 
-        // --- Prevent retake ---
+        // --- Prevent retake (unless allowed) ---
         $existingAttempt = QuizAttempt::where('user_id', $user->id)
             ->where('quiz_id', $quiz->id)
             ->where('status', 'submitted')
             ->first();
 
-        if ($existingAttempt) {
+        if ($existingAttempt && !$quiz->allow_retake) {
             return response()->json([
                 "message" => "You have already submitted this quiz. Retakes are not allowed.",
                 "submitted_at" => $existingAttempt->submitted_at,
