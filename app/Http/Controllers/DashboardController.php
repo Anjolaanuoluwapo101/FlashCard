@@ -6,55 +6,89 @@ use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\QuestionDraft;
 use App\Models\FileChunkQuestion;
-use App\Models\DOC;
-use App\Models\DOCX;
-use App\Models\PDF;
-use App\Models\PPT;
-use App\Models\PPTX;
+use App\Models\Module;
+use App\Models\ModuleFile;
+use App\Models\ObjectiveQuestion;
+use App\Models\TheoryQuestion;
+use App\Models\QuestionComplexity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
+    // Map short file type strings (from module_files) to Eloquent class names (used in file_chunk_questions)
+    protected array $fileTypeMap = [
+        'pdf'  => \App\Models\PDF::class,
+        'pptx' => \App\Models\PPTX::class,
+        'docx' => \App\Models\DOCX::class,
+        'ppt'  => \App\Models\PPT::class,
+        'doc'  => \App\Models\DOC::class,
+    ];
+
     public function getDashboardData(Request $request)
     {
         $user = $request->user();
 
-        // Calculate statistics
-        $quizzesCreated = Quiz::where('user_id', $user->id)->count();
-        $quizzesAttempted = QuizAttempt::where('user_id', $user->id)->count();
-        $quizzesCompleted = QuizAttempt::where('user_id', $user->id)
-            ->where('status', 'submitted')
-            ->count();
+        // ---- Modules with progress % ----
+        $modules = Module::where('user_id', $user->id)
+            ->with('moduleFiles')
+            ->latest()
+            ->get()
+            ->map(function ($module) use ($user) {
+                // Get all chunk IDs for files in this module
+                $chunkIds = $this->getChunkIdsForModule($module);
 
-        // Count question drafts as "in progress"
-        $inProgress = QuestionDraft::where('user_id', $user->id)
-            ->whereHas('quiz', function($query) use ($user) {
+                $totalQuestions = 0;
+                $masteredQuestions = 0;
+
+                foreach ($chunkIds as $chunkId) {
+                    $totalQuestions += ObjectiveQuestion::where('file_chunk_question_id', $chunkId)->count();
+                    $totalQuestions += TheoryQuestion::where('file_chunk_question_id', $chunkId)->count();
+
+                    $masteredQuestions += QuestionComplexity::where('question_id', $chunkId)
+                        ->where('question_type', 'objective')
+                        ->where('complexity', 3)
+                        ->count();
+                    $masteredQuestions += QuestionComplexity::where('question_id', $chunkId)
+                        ->where('question_type', 'theory')
+                        ->where('complexity', 3)
+                        ->count();
+                }
+
+                $progress = $totalQuestions > 0
+                    ? round(($masteredQuestions / $totalQuestions) * 100, 1)
+                    : 0;
+
+                return [
+                    'id' => $module->id,
+                    'name' => $module->name,
+                    'description' => $module->description,
+                    'file_count' => $module->moduleFiles->count(),
+                    'progress_percent' => $progress,
+                    'last_studied_at' => $module->updated_at,
+                ];
+            });
+
+        // ---- In-progress draft (resumable quiz) ----
+        $inProgressDraft = QuestionDraft::where('user_id', $user->id)
+            ->whereHas('quiz', function ($query) use ($user) {
                 $query->where('user_id', $user->id);
             })
-            ->count();
+            ->with('quiz')
+            ->first();
 
-        // Count user files if the models exist
-        $totalFiles = 0;
-        $fileModels = [DOC::class, DOCX::class, PDF::class, PPT::class, PPTX::class];
-        foreach ($fileModels as $model) {
-            if (class_exists($model)) {
-                $totalFiles += $model::where('user_id', $user->id)->count();
-            }
+        $inProgressDraftData = null;
+        if ($inProgressDraft && $inProgressDraft->quiz) {
+            $inProgressDraftData = [
+                'quiz_id' => $inProgressDraft->quiz_id,
+                'title' => $inProgressDraft->quiz->title,
+                'link_id' => $inProgressDraft->quiz->link_id,
+            ];
         }
 
-        // Get recent quizzes (last 5)
-        $recentQuizzes = Quiz::where('user_id', $user->id)
-            ->orderBy('created_at', 'desc')
-            ->limit(5)
-            ->get(['id', 'title', 'link_id', 'created_at', 'question_format', 'time_limit'])
-            ->toArray();
-
-        // Get recent quiz attempts (last 5)
+        // ---- Recent attempts (last 5) ----
         $recentAttempts = QuizAttempt::where('user_id', $user->id)
             ->with('quiz:id,title')
-            // ORDER BY submitted_at DESC NULLS LAST so completed attempts rank above in-progress (null) ones.
-            // Portable form: non-null (IS NULL = 0) sorts first, then by submitted_at DESC.
             ->orderByRaw('submitted_at IS NULL, submitted_at DESC')
             ->limit(5)
             ->get()
@@ -64,46 +98,88 @@ class DashboardController extends Controller
                     'quiz_title' => $attempt->quiz->title ?? 'Unknown Quiz',
                     'submitted_at' => $attempt->submitted_at,
                     'status' => $attempt->status ?? 'completed',
+                    'total_score' => $attempt->total_score,
                 ];
             })
             ->toArray();
 
-        // Get recent files (last 5 from any file type)
-        $recentFiles = [];
-        foreach ($fileModels as $model) {
-            if (class_exists($model)) {
-            $files = $model::where('user_id', $user->id)
-                ->orderBy('created_at', 'desc')
-                ->limit(5)
-                ->get(['id', 'original_name', 'created_at'])
-                ->map(function ($file) use ($model) {
-                    return [
-                        'id' => $file->id,
-                        'filename' => $file->original_name,
-                        'created_at' => $file->created_at,
-                        'file_type' => class_basename($model),
-                    ];
-                });
-                $recentFiles = array_merge($recentFiles, $files->toArray());
+        // ---- Weak areas (questions with complexity 1) per module ----
+        $weakAreas = $this->getWeakAreas($user);
+
+        return response()->json([
+            'modules' => $modules,
+            'in_progress_draft' => $inProgressDraftData,
+            'recent_attempts' => $recentAttempts,
+            'weak_areas' => $weakAreas,
+        ]);
+    }
+
+    /**
+     * Get all FileChunkQuestion IDs for files belonging to a module.
+     */
+    protected function getChunkIdsForModule(Module $module): array
+    {
+        $chunkIds = [];
+
+        foreach ($module->moduleFiles as $mf) {
+            $eloquentType = $this->fileTypeMap[$mf->file_type] ?? $mf->file_type;
+
+            $chunks = FileChunkQuestion::where('file_id', $mf->file_id)
+                ->where('file_type', $eloquentType)
+                ->pluck('id');
+
+            $chunkIds = array_merge($chunkIds, $chunks->toArray());
+        }
+
+        return array_unique($chunkIds);
+    }
+
+    /**
+     * Get weak areas (complexity = 1 questions) grouped by module.
+     */
+    protected function getWeakAreas($user): array
+    {
+        $modules = Module::where('user_id', $user->id)
+            ->with('moduleFiles')
+            ->get();
+
+        $weakAreas = [];
+
+        foreach ($modules as $module) {
+            $chunkIds = $this->getChunkIdsForModule($module);
+
+            $weakCount = 0;
+            $weakChunkSummary = null;
+
+            foreach ($chunkIds as $chunkId) {
+                $weakCount += QuestionComplexity::where('question_id', $chunkId)
+                    ->where('question_type', 'objective')
+                    ->where('complexity', 1)
+                    ->count();
+                $weakCount += QuestionComplexity::where('question_id', $chunkId)
+                    ->where('question_type', 'theory')
+                    ->where('complexity', 1)
+                    ->count();
+
+                if ($weakCount > 0 && !$weakChunkSummary) {
+                    $chunk = FileChunkQuestion::find($chunkId);
+                    $weakChunkSummary = $chunk?->summary;
+                }
+            }
+
+            if ($weakCount > 0) {
+                $weakAreas[] = [
+                    'module_id' => $module->id,
+                    'module_name' => $module->name,
+                    'chunk_id' => null,
+                    'summary' => $weakChunkSummary,
+                    'weak_question_count' => $weakCount,
+                ];
             }
         }
 
-        usort($recentFiles, function($a, $b) {
-            return strtotime($b['created_at']) - strtotime($a['created_at']);
-        });
-        $recentFiles = array_slice($recentFiles, 0, 5);
+        usort($weakAreas, fn ($a, $b) => $b['weak_question_count'] - $a['weak_question_count']);
 
-        return response()->json([
-            'stats' => [
-                'quizzes_created' => $quizzesCreated,
-                'quizzes_attempted' => $quizzesAttempted,
-                'quizzes_completed' => $quizzesCompleted,
-                'in_progress' => $inProgress,
-                'total_files' => $totalFiles,
-            ],
-            'recent_quizzes' => $recentQuizzes,
-            'recent_attempts' => $recentAttempts,
-            'recent_files' => $recentFiles,
-        ]);
+        return array_slice($weakAreas, 0, 5);
     }
 }

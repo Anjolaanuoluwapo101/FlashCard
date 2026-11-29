@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 class QuestionDraft extends Model
 {
+    use HasFactory;
     protected $fillable = [
         'quiz_id', // now using quiz_id
         'user_id',
