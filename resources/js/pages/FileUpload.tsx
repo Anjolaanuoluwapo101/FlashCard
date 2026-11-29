@@ -1,14 +1,12 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { FormEventHandler, useState, useEffect } from 'react';
 import axios from 'axios';
-import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import AppLayout from '@/layouts/app-layout';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Upload, Plus, Folder } from 'lucide-react';
+import { Upload, Folder } from 'lucide-react';
 
 interface Module {
   id: number;
@@ -16,17 +14,19 @@ interface Module {
   description?: string;
 }
 
-export default function FileUpload() {
-  const { data, setData, post, processing, errors, reset } = useForm({
-    files: [] as File[],
-    module_id: '' as string | number,
-    new_module_name: '',
-  });
+interface UploadResult {
+  existing?: { id: number };
+  message?: string;
+}
 
+export default function FileUpload() {
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [moduleId, setModuleId] = useState<string>('');
+  const [newModuleName, setNewModuleName] = useState('');
   const [message, setMessage] = useState('');
   const [modules, setModules] = useState<Module[]>([]);
   const [showNewModuleInput, setShowNewModuleInput] = useState(false);
-  const [uploadedFileIds, setUploadedFileIds] = useState<number[]>([]);
+  const [uploading, setUploading] = useState(false);
 
   const allowedTypes = [
     'application/pdf',
@@ -72,7 +72,7 @@ export default function FileUpload() {
         const result = await response.json();
         setModules(prev => [...prev, result.module]);
         setShowNewModuleInput(false);
-        setData('new_module_name', '');
+        setNewModuleName('');
         return result.module.id;
       }
     } catch (err) {
@@ -84,48 +84,53 @@ export default function FileUpload() {
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setMessage('');
     if (e.target.files && e.target.files.length > 0) {
-      const selectedFiles = Array.from(e.target.files);
-      if (selectedFiles.length > maxFiles) {
+      const picked = Array.from(e.target.files);
+      if (picked.length > maxFiles) {
         setMessage(`You can upload a maximum of ${maxFiles} files at a time.`);
-        setData('files', []);
+        setSelectedFiles([]);
         return;
       }
-      for (const file of selectedFiles) {
+      for (const file of picked) {
         if (!allowedTypes.includes(file.type)) {
           setMessage('Only PDF, PPTX, and DOCX files are allowed.');
-          setData('files', []);
+          setSelectedFiles([]);
           return;
         }
         if (file.size > maxSizeMB * 1024 * 1024) {
           setMessage(`File size must not exceed ${maxSizeMB}MB.`);
-          setData('files', []);
+          setSelectedFiles([]);
           return;
         }
       }
-      setData('files', selectedFiles);
+      setSelectedFiles(picked);
     }
   };
 
   const submit: FormEventHandler = async (e) => {
     e.preventDefault();
-    if (data.files.length === 0) {
+
+    if (selectedFiles.length === 0) {
       setMessage('Please select at least one file to upload.');
       return;
     }
-    if (!data.module_id) {
+    if (!moduleId) {
       setMessage('Please select or create a module.');
       return;
     }
 
     setMessage('');
+    setUploading(true);
     const formData = new FormData();
-    data.files.forEach((file, index) => {
+    selectedFiles.forEach((file, index) => {
       formData.append(`files[${index}]`, file);
     });
-    formData.append('module_id', String(data.module_id));
+    formData.append('module_id', moduleId);
 
     try {
       const response = await axios.post(route('file.upload'), formData, {
+        // axios needs this to send the session cookie, or Laravel sees a new
+        // session and rejects the CSRF token. (fetch uses same-origin by default.)
+        withCredentials: true,
         headers: {
           'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
           'Accept': 'application/json',
@@ -133,30 +138,26 @@ export default function FileUpload() {
         },
       });
 
-      if (response.data.success !== false) {
-        // Collect uploaded file IDs from response
-        const results = response.data.results || [];
-        const ids = results
-          .map((r: any) => r.existing?.id)
-          .filter((id: any) => id);
-        setUploadedFileIds(ids);
+      // Collect uploaded file IDs from the response so the next step can pre-select them
+      const results: UploadResult[] = response.data.results || [];
+      const ids = results
+        .map((r) => r.existing?.id)
+        .filter((id): id is number => typeof id === 'number');
 
-        // Redirect to FileManipulation with module pre-selected
-        const params = new URLSearchParams({
-          module_id: String(data.module_id),
-          ...(ids.length > 0 ? { file_ids: ids.join(',') } : {}),
-        });
-        window.location.href = `/file/show?${params.toString()}`;
-      } else {
-        setMessage(response.data.message || 'An error occurred during file upload.');
+      const params = new URLSearchParams({ module_id: moduleId });
+      if (ids.length > 0) {
+        params.set('file_ids', ids.join(','));
       }
-    } catch (err: any) {
-      setMessage(err.response?.data?.message || 'An error occurred during file upload.');
+      window.location.href = `/file/show?${params.toString()}`;
+    } catch (err) {
+      const msg = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+      setMessage(msg || 'An error occurred during file upload.');
+      setUploading(false);
     }
   };
 
   const handleModuleSelect = (value: string) => {
-    setData('module_id', value);
+    setModuleId(value);
     if (value === 'new') {
       setShowNewModuleInput(true);
     } else {
@@ -165,7 +166,7 @@ export default function FileUpload() {
   };
 
   const handleNewModuleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setData('new_module_name', e.target.value);
+    setNewModuleName(e.target.value);
   };
 
   return (
@@ -194,8 +195,8 @@ export default function FileUpload() {
                 </div>
                 <div className="space-y-3">
                   <Select
-                    value={String(data.module_id)}
-                    onValueChange={handleModuleSelect}
+value={moduleId}
+                  onValueChange={handleModuleSelect}
                   >
                     <SelectTrigger className="h-11 border-slate-200">
                       <SelectValue placeholder="Choose a module..." />
@@ -216,7 +217,7 @@ export default function FileUpload() {
                       <Input
                         id="new_module_name"
                         name="new_module_name"
-                        value={data.new_module_name}
+value={newModuleName}
                         onChange={handleNewModuleNameChange}
                         placeholder="Module name (e.g. Biology 101)"
                         className="border-slate-200 focus:ring-primary h-11 flex-1"
@@ -224,14 +225,14 @@ export default function FileUpload() {
                       <Button
                         type="button"
                         onClick={async () => {
-                          if (!data.new_module_name.trim()) return;
-                          const id = await createModule(data.new_module_name);
+                          if (!newModuleName.trim()) return;
+                          const id = await createModule(newModuleName);
                           if (id) {
-                            setData('module_id', id);
+                            setModuleId(String(id));
                             setShowNewModuleInput(false);
                           }
                         }}
-                        disabled={!data.new_module_name.trim() || processing}
+                        disabled={!newModuleName.trim() || uploading}
                       >
                         Create
                       </Button>
@@ -255,11 +256,11 @@ export default function FileUpload() {
                     required
                     onChange={onFileChange}
                     className="absolute inset-0 opacity-0 cursor-pointer z-10"
-                    disabled={processing}
+                    disabled={uploading}
                   />
                   <div className="text-center space-y-2">
                     <p className="font-bold text-slate-700 group-hover:text-primary transition-colors">
-                      {data.files.length > 0 ? `${data.files.length} file(s) selected` : 'Click to select files'}
+                      {selectedFiles.length > 0 ? `${selectedFiles.length} file(s) selected` : 'Click to select files'}
                     </p>
                     <p className="text-xs text-slate-400">
                       PDF, PPTX, DOCX (Max {maxFiles} files, {maxSizeMB}MB each)
@@ -267,9 +268,9 @@ export default function FileUpload() {
                   </div>
                 </div>
 
-                {data.files.length > 0 && (
+                {selectedFiles.length > 0 && (
                   <ul className="text-sm text-slate-600 space-y-1 mt-4">
-                    {data.files.map((file, i) => (
+                    {selectedFiles.map((file, i) => (
                       <li key={i} className="flex items-center gap-2">
                         <span className="w-1.5 h-1.5 bg-primary rounded-full" />
                         {file.name} ({Math.round(file.size / 1024)}KB)
@@ -277,18 +278,15 @@ export default function FileUpload() {
                     ))}
                   </ul>
                 )}
-
-                <InputError message={errors.files} />
-                <InputError message={errors.module_id} />
               </div>
 
               <div className="flex flex-col gap-4">
                 <Button
                   type="submit"
-                  disabled={processing || data.files.length === 0 || !data.module_id}
+                  disabled={uploading || selectedFiles.length === 0 || !moduleId}
                   className="w-full bg-primary hover:bg-primary/90 text-white font-bold h-12 rounded-lg shadow-sm"
                 >
-                  {processing ? 'Processing...' : 'Upload & Create Quiz'}
+                  {uploading ? 'Processing...' : 'Upload & Create Quiz'}
                 </Button>
 
                 {message && (
