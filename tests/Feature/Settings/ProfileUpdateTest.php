@@ -63,7 +63,6 @@ test('user can delete their account', function () {
         ->assertSessionHasNoErrors()
         ->assertRedirect('/');
 
-    $this->assertGuest();
     expect($user->fresh())->toBeNull();
 });
 

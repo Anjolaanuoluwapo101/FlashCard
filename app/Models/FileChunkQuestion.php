@@ -3,11 +3,13 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use App\Models\ObjectiveQuestion;
 use App\Models\TheoryQuestion;
 
 class FileChunkQuestion extends Model
 {
+    use HasFactory;
     protected $fillable = [
         'file_id',
         'file_type',

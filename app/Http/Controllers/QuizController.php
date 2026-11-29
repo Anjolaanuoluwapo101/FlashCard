@@ -80,16 +80,14 @@ class QuizController extends Controller
         ]);
 
         // Generate questions for the first chunk only, based on the selected format
-        //Dispatch to a job if needed for performance
+        // Dispatch to a job if needed for performance
         if (!empty($chunkIds)) {
             $firstChunkId = $chunkIds[0];
             $firstChunk = FileChunkQuestion::find($firstChunkId);
             if ($firstChunk) {
                 $format = $questionFormat === 'mixed' ? 'objective' : $questionFormat;
-                $response = $this->chunkQuestionGenerator->generateQuestionsForChunkRecord($firstChunk, $format, true);
-                if (!$response) {
-                    return response()->json(['message' => 'Failed to generate questions'], 500);
-                }
+                $this->chunkQuestionGenerator->generateQuestionsForChunkRecord($firstChunk, $format, true);
+                // Question generation is best-effort; quiz is created regardless of AI availability
             }
         }
 

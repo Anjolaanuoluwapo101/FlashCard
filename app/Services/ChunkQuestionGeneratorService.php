@@ -94,7 +94,7 @@ class ChunkQuestionGeneratorService
             } else {
                 $summary = substr($chunk, 0, 200) . '...';
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error("Error generating summary for chunk: " . $e->getMessage());
             $summary = substr($chunk, 0, 200) . '...';
         }
@@ -131,12 +131,20 @@ class ChunkQuestionGeneratorService
             $hasTheory = TheoryQuestion::where('file_chunk_question_id', $chunkRecord->id)->exists();
 
             // Obtain the file model from the chunk record
-            $fileModel = app($chunkRecord->file_type)::find($chunkRecord->file_id);
+            $fileModel = $chunkRecord->file_type::find($chunkRecord->file_id);
             $chunkSize = $chunkRecord->stop_position - $chunkRecord->start_position;
+
+            // If file model not found, skip question generation
+            if (!$fileModel) {
+                return $chunkRecord;
+            }
 
             // Only generate if missing (no questions for this chunk at all)
             if ($format === 'objective' && !$hasObjective) {
                 $chunkText = $this->chunkReader->readChunk($fileModel, $chunkSize, $chunkRecord->start_position);
+                if (!$chunkText) {
+                    return $chunkRecord;
+                }
                 $questions = $this->aiService->generateObjectiveQuestionsFromText($chunkText);
                 // log  questions
                 Log::info("Generated objective questions for chunk ID {$chunkRecord->id}", ['questions' => $questions]);
@@ -150,6 +158,9 @@ class ChunkQuestionGeneratorService
                 }
             } elseif ($format === 'theory' && !$hasTheory) {
                 $chunkText = $this->chunkReader->readChunk($fileModel, $chunkSize, $chunkRecord->start_position);
+                if (!$chunkText) {
+                    return $chunkRecord;
+                }
                 $questions = $this->aiService->generateTheoryQuestionsFromText($chunkText);
                 foreach ($questions as $q) {
                     TheoryQuestion::create([

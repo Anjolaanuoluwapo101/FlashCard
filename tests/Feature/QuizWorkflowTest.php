@@ -6,7 +6,9 @@ use Tests\TestCase;
 use App\Models\User;
 use App\Models\Quiz;
 use App\Models\FileChunkQuestion;
+use App\Models\PDF;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class QuizWorkflowTest extends TestCase
@@ -26,19 +28,24 @@ class QuizWorkflowTest extends TestCase
     public function testListUserFiles()
     {
         // Create some FileChunkQuestion records for the user
-        FileChunkQuestion::factory()->create(['user_id' => $this->user->id]);
-        FileChunkQuestion::factory()->create(['user_id' => $this->user->id]);
+        $pdf = PDF::factory()->create(['user_id' => $this->user->id]);
+        FileChunkQuestion::factory()->create(['user_id' => $this->user->id, 'file_id' => $pdf->id, 'file_type' => PDF::class]);
+        FileChunkQuestion::factory()->create(['user_id' => $this->user->id, 'file_id' => $pdf->id, 'file_type' => PDF::class]);
 
         $response = $this->getJson(route('file.list'));
 
         $response->assertStatus(200)
-            ->assertJsonStructure(['files']);
+            ->assertJsonStructure(['pdfs', 'ppts', 'pptxs', 'docs', 'docxs']);
     }
 
     public function testGenerateChunks()
     {
         // Create a dummy file model instance (e.g. PDF)
-        $file = \App\Models\PDF::factory()->create(['user_id' => $this->user->id]);
+        $file = PDF::factory()->create(['user_id' => $this->user->id]);
+
+        // Create the actual text file in storage so chunking can work
+        Storage::fake('s3');
+        Storage::disk('s3')->put($file->stored_text_file_path, 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. ' . str_repeat('Sed do eiusmod tempor incididunt. ', 50));
 
         $response = $this->postJson(route('file.generateChunks'), [
             'file_id' => $file->id,
@@ -52,15 +59,19 @@ class QuizWorkflowTest extends TestCase
 
     public function testCreateQuiz()
     {
-        // Create some chunk instances
-        $chunk1 = FileChunkQuestion::factory()->create(['user_id' => $this->user->id]);
-        $chunk2 = FileChunkQuestion::factory()->create(['user_id' => $this->user->id]);
+        // Create a real PDF and chunks linked to it
+        $pdf = PDF::factory()->create(['user_id' => $this->user->id]);
+        Storage::fake('s3');
+        Storage::disk('s3')->put($pdf->stored_text_file_path, 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. ' . str_repeat('Sed do eiusmod tempor incididunt. ', 50));
+        $chunk1 = FileChunkQuestion::factory()->create(['user_id' => $this->user->id, 'file_id' => $pdf->id, 'file_type' => PDF::class]);
+        $chunk2 = FileChunkQuestion::factory()->create(['user_id' => $this->user->id, 'file_id' => $pdf->id, 'file_type' => PDF::class]);
 
-        $response = $this->postJson(route('quiz.create'), [
+        $response = $this->postJson(route('quiz.generateQuiz'), [
             'chunk_ids' => [$chunk1->id, $chunk2->id],
             'passcode' => 'secret',
             'question_format' => 'mixed',
             'time_limit' => 30,
+            'title' => 'Test Quiz',
         ]);
 
         $response->assertStatus(200)
@@ -69,15 +80,17 @@ class QuizWorkflowTest extends TestCase
 
     public function testGetQuizQuestions()
     {
-        // Create quiz with chunks
-        $chunk1 = FileChunkQuestion::factory()->create(['user_id' => $this->user->id]);
-        $chunk2 = FileChunkQuestion::factory()->create(['user_id' => $this->user->id]);
+        // Create a real PDF and chunks linked to it
+        $pdf = PDF::factory()->create(['user_id' => $this->user->id]);
+        $chunk1 = FileChunkQuestion::factory()->create(['user_id' => $this->user->id, 'file_id' => $pdf->id, 'file_type' => PDF::class]);
+        $chunk2 = FileChunkQuestion::factory()->create(['user_id' => $this->user->id, 'file_id' => $pdf->id, 'file_type' => PDF::class]);
 
         $quiz = Quiz::create([
             'user_id' => $this->user->id,
             'chunk_ids' => [$chunk1->id, $chunk2->id],
             'link_id' => Str::uuid()->toString(),
             'question_format' => 'mixed',
+            'title' => 'Test Quiz',
             'start_time' => now()->subMinute(),
             'end_time' => now()->addMinute(),
         ]);
@@ -87,6 +100,6 @@ class QuizWorkflowTest extends TestCase
         ]);
 
         $response->assertStatus(200)
-            ->assertJsonStructure(['chunk', 'chunk_ids', 'chunk_index', 'total_chunks']);
+            ->assertJsonStructure(['quiz', 'chunk', 'page', 'total_questions', 'progress']);
     }
 }
