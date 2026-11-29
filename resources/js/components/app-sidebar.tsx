@@ -4,7 +4,7 @@ import { NavUser } from '@/components/nav-user';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuItem, SidebarMenuButton } from '@/components/ui/sidebar';
 import { type NavItem } from '@/types';
 import { Link } from '@inertiajs/react';
-import { LayoutGrid, Upload, BookOpen, GraduationCap, History, FileEdit } from 'lucide-react';
+import { LayoutGrid, Upload, BookOpen, GraduationCap, History, FileEdit, TrendingUp } from 'lucide-react';
 import AppLogo from './app-logo';
 
 const mainNavItems: NavItem[] = [
@@ -32,6 +32,11 @@ const mainNavItems: NavItem[] = [
         title: 'Quiz History',
         href: '/quiz/attempts',
         icon: History,
+    },
+    {
+        title: 'Mastery',
+        href: '/mastery',
+        icon: TrendingUp,
     },
     {
         title: 'Upload Files',

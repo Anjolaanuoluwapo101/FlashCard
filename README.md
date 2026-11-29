@@ -6,13 +6,14 @@ Built with Laravel 12, Inertia.js and React 19.
 
 ## Features
 
-- **Document upload:** accepts `.pdf`, `.doc`, `.docx`, `.ppt` and `.pptx`. Office files are converted to PDF through an external conversion service, and text is then extracted and stored. Uploads are de-duplicated by content hash.
-- **Chunked question generation:** extracted text is read in chunks (1,000 characters by default). Each chunk gets objective and/or theory questions from an LLM, and the results are cached so a chunk is never generated twice.
-- **Quizzes:** build a quiz from selected chunks. You can choose the question format (`objective`, `theory` or `mixed`), set a title, description, time limit, start/end window and an optional passcode. Each quiz gets a shareable link and tracks generation progress. Attempts are submitted and recorded.
-- **Study Buddy:** a session-based study mode that steps through a quiz chunk by chunk. You can toggle between objective and theory modes, tag questions by complexity, and submit answers for checking.
-- **Read Buddy:** an in-browser PDF reader with notes, saved per user and per document.
-- **Question drafts:** save and reload work-in-progress question sets.
-- **AI model settings:** per-user configuration for the AI model used.
+- **Document upload:** accepts `.pdf`, `.docx` and `.pptx`. Office files are converted to PDF through an external conversion service, and text is then extracted and stored. Uploads are de-duplicated by content hash. Limited to `MAX_FILES_PER_UPLOAD` files of `MAX_FILE_SIZE_MB` MB each (defaults 2 / 5).
+- **Modules:** group uploaded documents into subjects so related material stays together. A single quiz can pull chunks from several modules.
+- **Chunked question generation:** extracted text is read in chunks (2,800 characters by default). Each chunk gets objective and/or theory questions from an LLM, and the results are cached so a chunk is never generated twice.
+- **Quizzes:** build a quiz from selected chunks across modules. Choose the question format (`objective`, `theory` or `mixed`), set a title, description, time limit, start/end window, scoring rules (points, negative marking) and an optional passcode. Retakes are opt-in per quiz (`allow_retake`). Attempts are submitted, graded and recorded.
+- **Study Buddy:** a session-based study mode that steps through a quiz chunk by chunk. Wrong answers from a quiz attempt can be drilled here directly, and questions are ordered worst-first (missed, then complexity 1). Answering updates a per-question mastery level.
+- **Read Buddy:** an in-browser PDF reader with per-page notes and drawings, served through time-limited signed URLs, with a breadcrumb back to the owning module.
+- **Mastery progress:** a trend chart of questions mastered over time plus a weak-area heatmap per section, so students can see what to study next.
+- **AI model settings:** per-user provider selection (Groq, Gemini, DeepSeek, Meta AI, OpenAI) with their own API key, and a fallback chain when a provider is unavailable.
 - **Accounts:** registration, login, email verification, password reset and profile/appearance settings (Laravel starter kit, Sanctum).
 
 ## Tech stack
@@ -31,11 +32,15 @@ Built with Laravel 12, Inertia.js and React 19.
 ```
 app/
   Http/Controllers/   FileHandler, QuizController, StudyBuddyController,
-                      ReadBuddyController, QuestionDraftController, ...
-  Services/           ChunkQuestionGeneratorService, MetaAIService, ChatGPT,
+                      ReadBuddyController, QuestionDraftController,
+                      ModuleController, MasteryController, AttemptController, ...
+  Services/           ChunkQuestionGeneratorService, MasteryProgressService,
+                      GradingService, FallbackAIService, MetaAIService, ChatGPT,
+                      GroqService, GeminiService, DeepSeekService,
                       PDF/DOCX/PPTX readers, FileConversionService, TextFileChunkReader
-  Models/             PDF, DOC, DOCX, PPT, PPTX, Quiz, QuizAttempt,
-                      ObjectiveQuestion, TheoryQuestion, StudyBuddySession, ...
+  Models/             PDF, DOC, DOCX, PPT, PPTX, Quiz, QuizAttempt, QuizResponse,
+                      Module, ModuleFile, QuestionComplexity, ObjectiveQuestion,
+                      TheoryQuestion, StudyBuddySession, ...
   Factories/          File model factory/finder (maps file type -> model)
 resources/js/         Inertia pages, layouts and components (React + TS)
 routes/               web.php, api.php, auth.php, settings.php
@@ -86,6 +91,10 @@ Key `.env` settings:
 | `DB_CONNECTION` | defaults to `sqlite` |
 | `QUEUE_CONNECTION`, `CACHE_STORE`, `SESSION_DRIVER` | all default to `database` |
 | `FILE_CONVERSION_BASE_URL` | service used to convert Office files to PDF |
+| `AI_PROVIDER` | default AI provider: `groq`, `gemini`, `deepseek`, `meta`, `openai` |
+| `GROQ_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` | optional fallback provider keys |
+| `MAX_FILES_PER_UPLOAD` | max files per upload (default `2`) |
+| `MAX_FILE_SIZE_MB` | max size per uploaded file in MB (default `5`) |
 
 ### Tests and code quality
 

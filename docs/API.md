@@ -14,29 +14,28 @@ This document maps the frontend navigation and backend API endpoints for the Fla
 
 ### Main Navigation Menu
 
-The application uses a sidebar/header layout. The primary top-level navigation includes only:
+The application uses a sidebar layout. The primary navigation items are:
 
 | Item | Route |
 |------|-------|
 | Dashboard | `/dashboard` |
-
-Additional external links appear in the footer and user menu:
-- Repository (GitHub)
-- Documentation (Laravel)
+| Quiz Studio | `/file/show` |
+| Read Buddy | `/read-buddy` |
+| Study Buddy | `/study-buddy` |
+| Quiz History | `/quiz/attempts` |
+| Mastery | `/mastery` |
+| Upload Files | `/file/upload` |
 
 ### Feature Pages (Internal Navigation)
 
-These pages are accessed via buttons/links within the app (not the top-level menu):
+These pages are reached via links and workflow steps inside the app:
 
 | Page | Route | Description |
 |------|------|-------------|
-| Welcome | `/` | Landing page |
-| File Upload | `/file/upload` | Upload PDF/DOCX/PPTX files |
-| File Manipulation | `/file/show` | Manage file chunks and generate questions |
-| Quiz Creation | `/quiz/create` | Create a new quiz from selected chunks |
+| File Upload | `/file/upload` | Upload PDF/DOCX/PPTX files and assign them to a module |
+| File Manipulation | `/file/show` | Select files/chunks across modules and build a quiz |
 | Quiz Attempt | `/quiz/attempt/{linkId}` | Take a quiz (by link ID) |
-| StudyBuddy | `/study-buddy/` | Adaptive spaced repetition mode |
-| ReadBuddy | `/read-buddy/` | PDF reading with note-taking |
+| Mastery | `/mastery` | Mastery trend chart and weak-area heatmap |
 | Gemini Demo | `/gen-ai/gemini/view` | AI integration demo |
 
 **Authentication & Settings** (from `routes/auth.php` & `routes/settings.php`):
@@ -59,6 +58,8 @@ All endpoints require `auth:sanctum` and `verified` middleware unless stated oth
 | POST | `/file/questions` | `FileHandler@getQuestions` | Retrieve generated questions for a file |
 | POST | `/file/generate-chunks` | `FileHandler@generateChunks` | Split file text into chunks |
 | GET | `/file/list` | `FileHandler@listUserFiles` | List all files for authenticated user |
+| GET | `/file/{fileId}/signed-url` | `FileHandler@signedUrl` | Time-limited signed URL for a stored PDF (Read Buddy) |
+| GET | `/file/{fileId}/module` | `FileHandler@moduleForFile` | Module a file belongs to (Read Buddy breadcrumb) |
 | GET | `/file/show` | Closure | Show file manipulation UI (`FileManipulation`) |
 
 ### Quiz
@@ -73,6 +74,8 @@ All endpoints require `auth:sanctum` and `verified` middleware unless stated oth
 | POST | `/quiz/questions/{linkId}` | `QuizController@getQuizQuestions` | Fetch quiz questions by quiz link ID |
 | POST | `/quiz/submit/{linkId}` | `QuizController@submitQuiz` | Submit quiz answers and record result |
 | GET | `/quiz/attempt/{linkId}` | Closure | Show quiz attempt page (validates generation progress first) |
+| GET | `/quiz/attempts/` | `AttemptController@index` | Paginated attempt history + module mastery progress |
+| GET | `/quiz/attempts/{id}` | `AttemptController@show` | Detailed attempt results (eager-loaded questions) |
 
 ### StudyBuddy
 
@@ -93,6 +96,40 @@ All endpoints require `auth:sanctum` and `verified` middleware unless stated oth
 | GET | `/read-buddy/` | Closure | Show ReadBuddy page |
 | POST | `/read-buddy/notes` | `ReadBuddyController@saveNotes` | Save notes associated with a PDF key |
 | GET | `/read-buddy/notes/{pdf_key}` | `ReadBuddyController@loadNotes` | Load notes for a specific PDF |
+| PUT | `/read-buddy/notes/{note}` | `ReadBuddyController@updateNote` | Update a note |
+| DELETE | `/read-buddy/notes/{note}` | `ReadBuddyController@destroyNote` | Delete a note |
+| POST | `/read-buddy/drawings` | `ReadBuddyController@storeDrawing` | Save a per-page drawing |
+| GET | `/read-buddy/drawings/{pdf_key}` | `ReadBuddyController@loadDrawings` | Load drawings for a PDF |
+
+### Modules
+
+Modules are student-created subject containers; quizzes may span several modules.
+
+| Method | URI | Controller | Purpose |
+|--------|-----|------------|---------|
+| GET | `/module` | `ModuleController@index` | List the user's modules (JSON) |
+| POST | `/module` | `ModuleController@store` | Create a module |
+| GET | `/module/{module}` | `ModuleController@show` | Show a module with its files |
+| PUT | `/module/{module}` | `ModuleController@update` | Rename/edit a module |
+| DELETE | `/module/{module}` | `ModuleController@destroy` | Delete a module |
+| POST | `/module/{module}/files` | `ModuleController@addFile` | Attach a file to a module |
+| DELETE | `/module/{module}/files/{moduleFile}` | `ModuleController@removeFile` | Detach a file from a module |
+
+### Mastery
+
+Derived from `question_complexities`: complexity 3 = mastered, 1 = struggling.
+
+| Method | URI | Controller | Purpose |
+|--------|-----|------------|---------|
+| GET | `/mastery` | Closure | Mastery progress page |
+| GET | `/mastery/data` | `MasteryController@data` | Module progress, 30-day trend, weak-area heatmap (JSON) |
+
+### Dashboard
+
+| Method | URI | Controller | Purpose |
+|--------|-----|------------|---------|
+| GET | `/dashboard` | Closure | Dashboard page |
+| GET | `/dashboard/data` | `DashboardController@getDashboardData` | Modules, in-progress draft, recent attempts, weak areas (JSON) |
 
 ### Drafts
 
@@ -106,6 +143,17 @@ All endpoints require `auth:sanctum` and `verified` middleware unless stated oth
 | Method | URI | Controller | Purpose |
 |--------|-----|------------|---------|
 | POST | `/settings/ai-model` | `UserAiModelSettingController@update` | Update user's preferred AI model |
+
+### AI Providers
+
+`AIServiceInterface` is implemented by `MetaAIService`, `DeepSeekService`,
+`GroqService`, `GeminiService` and `ChatGPT` (OpenAI-compatible).
+`AIServiceProvider` binds the interface to `FallbackAIService`, which resolves
+a provider per request in this order:
+
+1. The authenticated user's saved provider + encrypted API key (`user_ai_model_settings.api_key`)
+2. `config('ai.default')`
+3. The priority chain: `groq` → `gemini` → `deepseek` → `meta` → `openai`
 
 ### Misc Endpoints
 
@@ -121,22 +169,27 @@ All endpoints require `auth:sanctum` and `verified` middleware unless stated oth
 
 | Frontend Page | Backend Endpoints Used |
 |---------------|-----------------------|
-| **FileUpload** | `POST /file/upload`, `POST /file/generate-chunks` |
-| **FileManipulation** | `GET /file/list`, `POST /file/questions` |
+| **FileUpload** | `POST /file/upload`, `GET /module` |
+| **FileManipulation** | `GET /file/list`, `POST /file/generate-chunks`, `POST /file/{fileId}/signed-url` |
 | **QuizCreation** | `POST /quiz/create`, `GET /quiz/generate/questions/{linkId}`, `GET /quiz/generate/progress/{linkId}` |
 | **QuizAttempt** | `POST /quiz/questions/{linkId}`, `POST /quiz/submit/{linkId}` |
 | **StudyBuddy** | `POST /study-buddy/upload`, `POST /study-buddy/start-session`, `GET /study-buddy/next-question/...`, `POST /study-buddy/toggle-mode/...`, `POST /study-buddy/tag-complexity/...`, `POST /study-buddy/submit-answer/...` |
-| **ReadBuddy** | `POST /read-buddy/notes`, `GET /read-buddy/notes/{pdf_key}` |
-| **Dashboard** | Possibly `GET /file/list` (to show user's files/quizzes) |
+| **ReadBuddy** | `GET /file/{fileId}/signed-url`, `GET /file/{fileId}/module`, `POST /read-buddy/notes`, `GET /read-buddy/notes/{pdf_key}`, `POST /read-buddy/drawings` |
+| **Dashboard** | `GET /dashboard/data` |
+| **Quiz History** | `GET /quiz/attempts`, `GET /quiz/attempts/{id}` |
+| **Mastery** | `GET /mastery/data` |
 
 ---
 
 ## Notes
 
-- Some routes reference page components that are not present in `resources/js/pages/` (e.g., `FileQuestions`, `quiz/QuizCreation`). Those may be implemented as React components under `resources/js/components/` instead, or are planned for future development.
-- The navigation is intentionally minimal; users primarily navigate through internal links and workflow steps from the Dashboard.
+- `AttemptController` and `MasteryController` return JSON when the request sends
+  `Accept: application/json` (this is how their tests drive them), and render the
+  Inertia page otherwise.
+- `FileHandler@moduleForFile` accepts `file_type` as either a short name (`pdf`)
+  or a full class name (`App\Models\PDF`) and normalises it internally.
 - All routes are defined in `routes/web.php`. Additional authentication routes are in `routes/auth.php` and `routes/settings.php`.
 
 ---
 
-*Last updated: 2025-04-22 (auto-generated scan)*
+*Last updated: 2026-11-30*

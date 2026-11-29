@@ -3,7 +3,7 @@ import { Head, Link } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
-import { ChevronLeft, CheckCircle2, XCircle, MessageSquare, Award, AlertTriangle, Target } from 'lucide-react';
+import { ChevronLeft, CheckCircle2, MessageSquare, Target } from 'lucide-react';
 
 interface Response {
     id: number;
@@ -35,12 +35,6 @@ interface Props {
 }
 
 export default function Show({ attempt, responses }: Props) {
-    // Group responses by chunk for per-chunk breakdown
-    const responsesByChunk = responses.reduce((acc, resp) => {
-        // We don't have chunk info directly, but we can group by correctness
-        return acc;
-    }, {} as Record<string, Response[]>);
-
     const totalCorrect = responses.filter(r => r.is_correct).length;
     const totalQuestions = responses.length;
     const accuracy = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;

@@ -13,6 +13,7 @@ use App\Http\Controllers\UserAiModelSettingController;
 use App\Http\Controllers\AttemptController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ModuleController;
+use App\Http\Controllers\MasteryController;
 
 
 // ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
@@ -153,6 +154,14 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     // AI Model Settings
     Route::prefix('settings')->group(function () {
         Route::post('/ai-model', [UserAiModelSettingController::class, 'update'])->name('settings.ai-model.update');
+    });
+
+    // Mastery progress (trend + weak-area heatmap)
+    Route::prefix('mastery')->group(function () {
+        Route::get('/', function () {
+            return Inertia::render('Mastery');
+        })->name('mastery.index');
+        Route::get('/data', [MasteryController::class, 'data'])->name('mastery.data');
     });
 
 

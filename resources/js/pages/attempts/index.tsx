@@ -3,7 +3,7 @@ import { Head, Link } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { History, Eye, Calendar, Award, ChevronRight, TrendingUp, Target, AlertTriangle, Folder } from 'lucide-react';
+import { History, Eye, Calendar, Award, ChevronRight, Folder } from 'lucide-react';
 
 interface Quiz {
     id: number;

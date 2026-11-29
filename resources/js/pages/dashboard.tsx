@@ -1,16 +1,14 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import AppLayout from '@/layouts/app-layout';
 import { Head } from '@inertiajs/react';
 import { useState, useEffect } from 'react';
 import {
-  BookOpen,
   Play,
   Clock,
   AlertTriangle,
-  Target,
   TrendingUp,
   Folder,
   Activity,
@@ -123,9 +121,14 @@ export default function Dashboard() {
               Your study command center — pick up where you left off.
             </p>
           </div>
-          <Link href="/file/upload" className="bg-primary hover:bg-primary/90 text-white font-bold px-6 py-3 rounded-xl shadow-sm">
-            Upload New Files
-          </Link>
+          <div className="flex gap-3">
+            <Link href="/mastery" className="border-2 border-slate-200 text-slate-700 hover:border-primary hover:text-primary font-bold px-6 py-3 rounded-xl shadow-sm transition-colors flex items-center gap-2">
+              <TrendingUp className="w-4 h-4" /> Mastery
+            </Link>
+            <Link href="/file/upload" className="bg-primary hover:bg-primary/90 text-white font-bold px-6 py-3 rounded-xl shadow-sm">
+              Upload New Files
+            </Link>
+          </div>
         </div>
 
         {/* Resume In-Progress Quiz */}
