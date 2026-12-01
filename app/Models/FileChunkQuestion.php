@@ -18,11 +18,6 @@ class FileChunkQuestion extends Model
         'start_position',
         'stop_position',
         'summary',
-        // 'questions', // JSON
-    ];
-
-    protected $casts = [
-        'questions' => 'array',
     ];
 
     public function objectiveQuestions()
@@ -32,10 +27,6 @@ class FileChunkQuestion extends Model
     public function theoryQuestions()
     {
         return $this->hasMany(TheoryQuestion::class, 'file_chunk_question_id', 'id');    
-    }
-    public function questionDrafts()
-    {
-        return $this->hasMany(QuestionDraft::class, 'file_chunk_question_id', 'id');
     }
 
     public function user()

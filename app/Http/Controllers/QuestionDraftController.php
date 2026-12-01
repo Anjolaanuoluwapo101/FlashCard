@@ -47,10 +47,6 @@ class QuestionDraftController extends Controller
     {
         $user = Auth::user();
 
-        //quick validation to ensure the request has the required parameter
-        if (!$request->has('quiz_id')) {
-            return response()->json(['success' => false, 'message' => 'quiz_id is required'], 400);
-        }
         $request->validate([
             'quiz_id' => 'required|integer|exists:quizzes,id',
         ]);

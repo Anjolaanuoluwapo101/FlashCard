@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Play, Settings, Eye, Trash2, Calendar, Clock, Layers, Loader2, Lock, History as HistoryIcon, AlertCircle } from 'lucide-react';
+import { csrfHeaders } from '@/lib/csrf';
 
 interface quiz {
   id: number;
@@ -47,7 +48,7 @@ export default function QuizzesList() {
           method: 'GET',
           headers: {
             'Accept': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+            ...csrfHeaders(),
           },
           credentials: 'include',
         });
@@ -77,10 +78,10 @@ export default function QuizzesList() {
     (async () => {
       try {
         const response = await fetch(`/quiz/generate/questions/${quiz.link_id}`, {
-          method: 'GET',
+          method: 'POST',
           headers: {
             'Accept': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+            ...csrfHeaders(),
           },
           credentials: 'include',
         });
@@ -297,7 +298,7 @@ export default function QuizzesList() {
                     fetch(route('quiz.delete', { id: quiz.id }), {
                       method: 'DELETE',
                       headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                        ...csrfHeaders(),
                       },
                       credentials: 'include',
                     })

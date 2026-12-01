@@ -48,6 +48,7 @@ class DashboardController extends Controller
                 $query->where('user_id', $user->id);
             })
             ->with('quiz')
+            ->latest('updated_at')
             ->first();
 
         $inProgressDraftData = null;

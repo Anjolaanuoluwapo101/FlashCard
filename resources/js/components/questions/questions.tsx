@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { CheckCircle2, Circle } from "lucide-react";
+import { csrfHeaders } from '@/lib/csrf';
 
 // Interface representing an objective question with optional multiple choice options
 interface ObjectiveQuestion {
@@ -96,7 +97,12 @@ export default function Questions({
         loadDraftAnswers(quizData ? quizData.id : null);
     }, [fileChunkId]);
 
-    const saveAnswers = () => {
+    // Callers pass the answers they just computed: state is not updated yet when this runs,
+    // so reading objectiveAnswers/theoryAnswers here would save the previous values.
+    const saveAnswers = (
+        objective: Record<number, string> = objectiveAnswers,
+        theory: Record<number, string> = theoryAnswers,
+    ) => {
         if (quizData === false) {
             setMessage('Quiz data not available for saving draft.');
             return;
@@ -105,15 +111,15 @@ export default function Questions({
         fetch('/draft/save', {
             method: 'POST',
             headers: {
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                ...csrfHeaders(),
                 'Accept': 'application/json',
                 'Content-Type': 'application/json',
             },
             credentials: 'include',
             body: JSON.stringify({
                 quiz_id: quizData ? quizData.id : null,
-                objectiveAnswers,
-                theoryAnswers,
+                objectiveAnswers: objective,
+                theoryAnswers: theory,
             }),
         })
             .then(res => res.json())
@@ -146,8 +152,9 @@ export default function Questions({
                                             <div 
                                                 key={i} 
                                                 onClick={() => {
-                                                    setObjectiveAnswers({ ...objectiveAnswers, [q.id]: option });
-                                                    setTimeout(saveAnswers, 100);
+                                                    const next = { ...objectiveAnswers, [q.id]: option };
+                                                    setObjectiveAnswers(next);
+                                                    saveAnswers(next, theoryAnswers);
                                                 }}
                                                 className={`flex items-center p-4 border-2 rounded-xl cursor-pointer transition-all ${isSelected ? 'border-primary bg-blue-50/50 ring-1 ring-primary/20' : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50'}`}
                                             >
@@ -167,7 +174,7 @@ export default function Questions({
                                         let tempObjectiveAnswers = { ...objectiveAnswers };
                                         delete tempObjectiveAnswers[q.id];
                                         setObjectiveAnswers(tempObjectiveAnswers);
-                                        setTimeout(saveAnswers, 100);
+                                        saveAnswers(tempObjectiveAnswers, theoryAnswers);
                                     }}
                                     className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-red-500 transition-colors"
                                 >
@@ -197,7 +204,7 @@ export default function Questions({
                                     placeholder="Type your comprehensive answer here..."
                                     value={theoryAnswers[q.id] || ''}
                                     onChange={(e) => setTheoryAnswers({ ...theoryAnswers, [q.id]: e.target.value })}
-                                    onBlur={saveAnswers}
+                                    onBlur={() => saveAnswers()}
                                 />
                                 <Button
                                     variant="ghost"
@@ -206,7 +213,7 @@ export default function Questions({
                                         let tempTheoryAnswers = { ...theoryAnswers };
                                         delete tempTheoryAnswers[q.id];
                                         setTheoryAnswers(tempTheoryAnswers);
-                                        setTimeout(saveAnswers, 100);
+                                        saveAnswers(objectiveAnswers, tempTheoryAnswers);
                                     }}
                                     className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-red-500 transition-colors"
                                 >

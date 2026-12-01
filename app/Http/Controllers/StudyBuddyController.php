@@ -18,6 +18,7 @@ use App\Models\PPTX;
 use App\Models\PDF;
 use app\Factories\FileModelFinder;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use App\Models\StudyBuddyAttempt;
 use App\Services\DeepSeekService;
 
@@ -118,7 +119,6 @@ class StudyBuddyController extends Controller
                 if (!$modelClass) continue;
                 // Try to get by hash if available, else fallback to path
                 $hash = $result['existing']['hash'] ?? $result['hash'] ?? null;
-                echo $hash;
                 $fileModel = null;
                 if ($hash) {
                     $fileModel = $modelClass::where('user_id', $user->id)
@@ -158,7 +158,8 @@ class StudyBuddyController extends Controller
         $quiz = Quiz::create([
             'user_id' => $user->id,
             'title' => $request->input('title', 'Untitled'),
-            'link_id' => bin2hex(random_bytes(8))
+            'link_id' => Str::uuid()->toString(),
+            'question_format' => 'mixed',
         ]);
 
         $progress = [];
@@ -483,12 +484,6 @@ class StudyBuddyController extends Controller
             'question_type' => $questionType,
             'session_id' => $sessionId,
         ]);
-    }
-
-    // Get session progress
-    public function progress(Request $request, $sessionId)
-    {
-        // ...logic to return session progress...
     }
 
     /**

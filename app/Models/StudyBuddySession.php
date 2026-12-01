@@ -12,7 +12,7 @@ class StudyBuddySession extends Model
     protected $fillable = [
         'user_id',
         'quiz_id',
-        'current_chunk',
+        'current_chunk_index',
         'current_mode', // 'objective' or 'theory'
         'progress', // JSON: {chunk: {mode: {question_id: status}}}
         'completed_at',

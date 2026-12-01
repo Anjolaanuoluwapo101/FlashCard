@@ -407,12 +407,12 @@ class QuizController extends Controller
         $user = $request->user();
         $quiz = Quiz::where('link_id', $linkId)->first();
 
-        if ($quiz->user_id !== $user->id) {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
-
         if (!$quiz) {
             return response()->json(['message' => 'Quiz not found'], 404);
+        }
+
+        if ($quiz->user_id !== $user->id) {
+            return response()->json(['message' => 'Unauthorized'], 403);
         }
         $progress = $quiz->generation_progress ? json_decode($quiz->generation_progress, true) : [];
         return response()->json(['progress' => $progress]);
@@ -422,7 +422,7 @@ class QuizController extends Controller
      * Get quiz progress for a user and format (objective/theory)
      * Updated: No longer uses quiz_id for question association. Uses chunk_ids only.
      */
-      public function getQuizProgress($quiz, $user, $format)
+    public function getQuizProgress($quiz, $user, $format): array
     {
         try {
             // 1. Get all question IDs and types for this quiz and format using chunk_ids
@@ -479,7 +479,8 @@ class QuizController extends Controller
             ];
         } catch (\Exception $e) {
             Log::error("Error at getQuizProgress: " . $e->getMessage());
-            return response()->json(['error' => 'An error occurred while fetching quiz progress.'], 500);
+            // Callers index the returned array, so surface the failure instead of returning a response.
+            throw $e;
         }
     }
 

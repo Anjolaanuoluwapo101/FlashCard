@@ -32,10 +32,6 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
             return Inertia::render('FileUpload');
         });
         Route::post('/upload', [FileHandler::class, 'upload'])->name('file.upload');
-        Route::get('/questions', function () {
-            return Inertia::render('FileQuestions');
-        });
-        Route::post('/questions', [FileHandler::class, 'getQuestions'])->name('file.getQuestions');
         Route::post('/generate-chunks', [FileHandler::class, 'generateChunks'])->name('file.generateChunks');
         Route::get('/list', [FileHandler::class, 'listUserFiles'])->name('file.list');
         Route::get('/{fileId}/signed-url', [FileHandler::class, 'signedUrl'])->name('file.signedUrl');
@@ -70,25 +66,17 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
                 if ($progress['processed']  == $progress['total']) {
                     //All questions are generated, proceed to quiz attempt
                     return Inertia::render('QuizAttempt', ['linkId' => request()->route('linkId')]);
-                } else {
-                    //Not all questions are generated, redirect to quiz generation progress page
-                    //return an inbuilt error message
-                    echo "Not all questions are generated yet. Please wait until the generation is complete.";
-                    // return redirect()->route('quiz.generationProgress', ['linkId' => request()->route('linkId')]);
                 }
-            } else {
-                echo "Quiz generation progress not found. Please try again later.";
             }
+
+            abort(409, 'Quiz questions are not ready yet.');
         })->name('quiz.index');
-        Route::get('/create', function () {
-            return Inertia::render('quiz/QuizCreation');
-        })->name('quiz.form');
         //Get all Quizzes created by the user
         Route::get('/list', [QuizController::class, 'getUserQuizzes'])->name('quiz.getAll');
         //Create the quiz
         Route::post('/create', [QuizController::class, 'createQuiz'])->name('quiz.generateQuiz');
         // Generate questions for the quiz based on selected chunks
-        Route::get('/generate/questions/{linkId}', [QuizController::class, 'generateAllQuestionsForQuiz'])->name('quiz.generateAllQuestionsForQuiz');
+        Route::post('/generate/questions/{linkId}', [QuizController::class, 'generateAllQuestionsForQuiz'])->middleware('throttle:10,1')->name('quiz.generateAllQuestionsForQuiz');
         // Get quiz generation progress by linkId
         Route::get('/generate/progress/{linkId}', [QuizController::class, 'getQuizGenerationProgress'])->name('quiz.generationProgress');
 

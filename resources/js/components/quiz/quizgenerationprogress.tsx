@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { csrfHeaders } from '@/lib/csrf';
 
 interface ProgressUpdate {
   processed: number;
@@ -27,11 +28,11 @@ const QuizGenerationProgress: React.FC<QuizGenerationProgressProps> = ({ linkId,
     // Use fetch with ReadableStream for long-polling/streaming
     const fetchProgress = async () => {
       try {
-        const response = await fetch(`/quiz/${linkId}/generate-all-questions`, {
+        const response = await fetch(`/quiz/generate/questions/${linkId}`, {
           method: 'POST',
           headers: {
             'Accept': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+            ...csrfHeaders(),
           },
           credentials: 'include',
         });
