@@ -68,11 +68,13 @@ class DashboardTest extends TestCase
             'file_chunk_question_id' => $chunk1->id,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $objQ1->id,
             'question_type' => 'objective',
             'complexity' => 3,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $objQ2->id,
             'question_type' => 'objective',
             'complexity' => 3,
@@ -83,6 +85,7 @@ class DashboardTest extends TestCase
             'file_chunk_question_id' => $chunk2->id,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $theoryQ->id,
             'question_type' => 'theory',
             'complexity' => 1,
@@ -184,6 +187,7 @@ class DashboardTest extends TestCase
             'file_chunk_question_id' => $chunk->id,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $objectiveQuestion->id,
             'question_type' => 'objective',
             'complexity' => 1,

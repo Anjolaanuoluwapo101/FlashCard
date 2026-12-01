@@ -8,6 +8,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use App\Models\DOC;
+use App\Models\FileChunkQuestion;
 use App\Models\DOCX;
 use App\Models\PDF;
 use App\Models\PPT;
@@ -62,6 +63,10 @@ class ProfileController extends Controller
         $user = $request->user();
 
         $this->deleteStoredFiles($user);
+
+        // The chunk table's user FK is set-null and file_id is polymorphic, so chunks (and their
+        // questions, which cascade) would otherwise be left behind with no owner.
+        FileChunkQuestion::where('user_id', $user->id)->delete();
 
         // Sign the web guard out before the row disappears so the session can't outlive the account.
         Auth::guard('web')->logout();

@@ -188,6 +188,7 @@ class StudyBuddySyncTest extends TestCase
 
         // Set initial complexity to 2
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $question->id,
             'question_type' => 'objective',
             'complexity' => 2,
@@ -252,6 +253,7 @@ class StudyBuddySyncTest extends TestCase
 
         // Set initial complexity to 2
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $question->id,
             'question_type' => 'objective',
             'complexity' => 2,

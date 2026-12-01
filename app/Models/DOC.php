@@ -9,6 +9,7 @@ class DOC extends Model
     protected $table = 'docs';
 
     protected $fillable = [
+        'user_id',
         'unique_name',
         'original_name',
         'mime_type',

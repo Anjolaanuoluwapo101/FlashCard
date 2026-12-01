@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\FileChunkQuestion;
 use App\Models\PDF;
 use App\Models\User;
 use Illuminate\Support\Facades\Storage;
@@ -97,6 +98,19 @@ test('deleting the account signs out the web session and removes stored files', 
 
     $this->assertGuest('web');
     Storage::assertMissing('texts/mine.txt');
+});
+
+test('deleting the account removes its chunks and their questions', function () {
+    Storage::fake();
+    $user = User::factory()->create();
+    $pdf = PDF::factory()->create(['user_id' => $user->id]);
+    $chunk = FileChunkQuestion::factory()->create([
+        'user_id' => $user->id, 'file_id' => $pdf->id, 'file_type' => PDF::class,
+    ]);
+
+    $this->actingAs($user)->delete('/settings/profile', ['password' => 'password']);
+
+    expect(FileChunkQuestion::find($chunk->id))->toBeNull();
 });
 
 test('account deletion is throttled', function () {

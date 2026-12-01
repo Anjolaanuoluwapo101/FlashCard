@@ -48,7 +48,7 @@ return new class extends Migration {
             $table->dropForeign(['user_id']);
             $table->dropColumn('user_id');
         });
-        Schema::table('docxs', function (Blueprint $table) {
+        Schema::table('docx', function (Blueprint $table) {
             $table->dropForeign(['user_id']);
             $table->dropColumn('user_id');
         });

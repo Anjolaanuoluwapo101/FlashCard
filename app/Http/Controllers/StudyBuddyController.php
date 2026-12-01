@@ -329,7 +329,8 @@ class StudyBuddyController extends Controller
 
             foreach ($chunkQuestions as $q) {
                 $isWeak = in_array($q->id, $weakQuestionIds);
-                $complexity = QuestionComplexity::where('question_id', $q->id)
+                $complexity = QuestionComplexity::where('user_id', $session->user_id)
+                    ->where('question_id', $q->id)
                     ->where('question_type', $currentMode === 'mixed' ? ($q instanceof ObjectiveQuestion ? 'objective' : 'theory') : $currentMode)
                     ->value('complexity') ?? 2;
 
@@ -469,6 +470,7 @@ class StudyBuddyController extends Controller
         // Save or update the complexity tag
         $complexity = QuestionComplexity::updateOrCreate(
             [
+                'user_id' => $session->user_id,
                 'question_id' => $questionId,
                 'question_type' => $questionType,
             ],
@@ -590,7 +592,8 @@ Respond ONLY with a valid JSON object in this exact format:
         // --- Update question_complexity based on answer correctness ---
         // Correct → increase complexity (toward 3, mastered)
         // Wrong   → decrease complexity (toward 1, struggling)
-        $currentComplexity = QuestionComplexity::where('question_id', $questionId)
+        $currentComplexity = QuestionComplexity::where('user_id', $session->user_id)
+            ->where('question_id', $questionId)
             ->where('question_type', $actualType)
             ->value('complexity') ?? 2;
 
@@ -602,6 +605,7 @@ Respond ONLY with a valid JSON object in this exact format:
 
         QuestionComplexity::updateOrCreate(
             [
+                'user_id' => $session->user_id,
                 'question_id' => $questionId,
                 'question_type' => $actualType,
             ],

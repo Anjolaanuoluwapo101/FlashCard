@@ -149,7 +149,8 @@ class MasteryProgressService
                 continue;
             }
 
-            $rows = QuestionComplexity::whereIn('question_id', $ids)
+            $rows = QuestionComplexity::where('user_id', $userId)
+                ->whereIn('question_id', $ids)
                 ->where('question_type', $type)
                 ->get(['question_id', 'complexity', 'question_type']);
 
@@ -307,7 +308,8 @@ class MasteryProgressService
                 continue;
             }
 
-            $rows = QuestionComplexity::whereIn('question_id', $ids)
+            $rows = QuestionComplexity::where('user_id', $userId)
+                ->whereIn('question_id', $ids)
                 ->where('question_type', $type)
                 ->where('complexity', 3)
                 ->get();

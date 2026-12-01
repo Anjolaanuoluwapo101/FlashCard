@@ -109,6 +109,7 @@ class MasteryProgressTest extends TestCase
         foreach ([3, 3] as $complexity) {
             $q = ObjectiveQuestion::factory()->create(['file_chunk_question_id' => $goodChunk->id]);
             QuestionComplexity::factory()->create([
+                'user_id' => $this->user->id,
                 'question_id' => $q->id,
                 'question_type' => 'objective',
                 'complexity' => $complexity,
@@ -125,6 +126,7 @@ class MasteryProgressTest extends TestCase
         foreach ([1, 1, 2] as $complexity) {
             $q = ObjectiveQuestion::factory()->create(['file_chunk_question_id' => $badChunk->id]);
             QuestionComplexity::factory()->create([
+                'user_id' => $this->user->id,
                 'question_id' => $q->id,
                 'question_type' => 'objective',
                 'complexity' => $complexity,
@@ -246,6 +248,7 @@ class MasteryProgressTest extends TestCase
                 : TheoryQuestion::factory()->create(['file_chunk_question_id' => $chunk->id]);
 
             QuestionComplexity::factory()->create([
+                'user_id' => $this->user->id,
                 'question_id' => $question->id,
                 'question_type' => $question instanceof ObjectiveQuestion ? 'objective' : 'theory',
                 'complexity' => $complexities[$i],

@@ -52,11 +52,13 @@ class AttemptHistoryTest extends TestCase
             'file_chunk_question_id' => $chunk->id,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $q1->id,
             'question_type' => 'objective',
             'complexity' => 3,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $q2->id,
             'question_type' => 'objective',
             'complexity' => 3,
@@ -248,21 +250,25 @@ class AttemptHistoryTest extends TestCase
         ]);
 
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $q1->id,
             'question_type' => 'objective',
             'complexity' => 3,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $q2->id,
             'question_type' => 'objective',
             'complexity' => 3,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $q3->id,
             'question_type' => 'objective',
             'complexity' => 1,
         ]);
         QuestionComplexity::factory()->create([
+            'user_id' => $this->user->id,
             'question_id' => $q4->id,
             'question_type' => 'objective',
             'complexity' => 1,

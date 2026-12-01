@@ -11,6 +11,7 @@ class DOCX extends Model
     protected $table = 'docx';
 
     protected $fillable = [
+        'user_id',
         'unique_name',
         'original_name',
         'mime_type',
