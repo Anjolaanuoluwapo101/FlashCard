@@ -31,8 +31,8 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::get('/upload', function () {
             return Inertia::render('FileUpload');
         });
-        Route::post('/upload', [FileHandler::class, 'upload'])->name('file.upload');
-        Route::post('/generate-chunks', [FileHandler::class, 'generateChunks'])->name('file.generateChunks');
+        Route::post('/upload', [FileHandler::class, 'upload'])->middleware('throttle:ai')->name('file.upload');
+        Route::post('/generate-chunks', [FileHandler::class, 'generateChunks'])->middleware('throttle:ai')->name('file.generateChunks');
         Route::get('/list', [FileHandler::class, 'listUserFiles'])->name('file.list');
         Route::get('/{fileId}/signed-url', [FileHandler::class, 'signedUrl'])->name('file.signedUrl');
         Route::get('/{fileId}/module', [FileHandler::class, 'moduleForFile'])->name('file.module');
@@ -74,9 +74,9 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         //Get all Quizzes created by the user
         Route::get('/list', [QuizController::class, 'getUserQuizzes'])->name('quiz.getAll');
         //Create the quiz
-        Route::post('/create', [QuizController::class, 'createQuiz'])->name('quiz.generateQuiz');
+        Route::post('/create', [QuizController::class, 'createQuiz'])->middleware('throttle:ai')->name('quiz.generateQuiz');
         // Generate questions for the quiz based on selected chunks
-        Route::post('/generate/questions/{linkId}', [QuizController::class, 'generateAllQuestionsForQuiz'])->middleware('throttle:10,1')->name('quiz.generateAllQuestionsForQuiz');
+        Route::post('/generate/questions/{linkId}', [QuizController::class, 'generateAllQuestionsForQuiz'])->middleware('throttle:ai')->name('quiz.generateAllQuestionsForQuiz');
         // Get quiz generation progress by linkId
         Route::get('/generate/progress/{linkId}', [QuizController::class, 'getQuizGenerationProgress'])->name('quiz.generationProgress');
 
@@ -84,7 +84,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::post('/questions/{linkId}', [QuizController::class, 'getQuizQuestions'])->name('quiz.getQuestions');
 
         //submit the quiz for the current user. All questions must be attempted.
-        Route::post('/submit/{linkId}', [QuizController::class, 'submitQuiz'])->name('quiz.submitQuiz');
+        Route::post('/submit/{linkId}', [QuizController::class, 'submitQuiz'])->middleware('throttle:ai')->name('quiz.submitQuiz');
         // Route::post('/attempt/{linkId}', [QuizController::class, 'attemptQuiz'])->name('quiz.attempt');
         Route::delete('/delete/{id}', [QuizController::class, 'deleteQuiz'])->name('quiz.delete');
     
@@ -111,7 +111,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         // Tag question complexity for the session
         Route::post('/tag-complexity/{sessionId}/{questionId}', [StudyBuddyController::class, 'tagComplexity'])->name('studybuddy.tagComplexity');
         // Submit an answer for a question in the study buddy session
-        Route::post('/submit-answer/{sessionId}/{questionId}', [StudyBuddyController::class, 'submitAnswer'])->name('studybuddy.checkAnswer');
+        Route::post('/submit-answer/{sessionId}/{questionId}', [StudyBuddyController::class, 'submitAnswer'])->middleware('throttle:60,1')->name('studybuddy.checkAnswer');
     });
 
     Route::prefix('read-buddy')->group(function () {

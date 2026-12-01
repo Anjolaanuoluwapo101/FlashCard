@@ -221,8 +221,6 @@ class FileHandler extends Controller
                         $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
-                            'text_file_path' => Storage::url($textFilePath),
-                            'pdf_file_path' => Storage::url($pdfStoragePath),
                             'existing' => $existing,
                         ];
                         Storage::delete($tempPath);
@@ -248,8 +246,6 @@ class FileHandler extends Controller
                         $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
-                            'text_file_path' => Storage::url($textFilePath),
-                            'pdf_file_path' => $convertedPdfPath ? Storage::url($convertedPdfPath) : null,
                             'existing' => $existing,
                         ];
                         Storage::delete($tempPath);
@@ -275,8 +271,6 @@ class FileHandler extends Controller
                         $results[$index] += [
                             'file' => $file->getClientOriginalName(),
                             'message' => 'File processed successfully.',
-                            'text_file_path' => Storage::url($textFilePath),
-                            'pdf_file_path' => $convertedPdfPath ? Storage::url($convertedPdfPath) : null,
                             'existing' => $existing,
                         ];
                         Storage::delete($tempPath);

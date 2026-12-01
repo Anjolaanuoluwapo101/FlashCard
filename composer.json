@@ -16,7 +16,7 @@
     ],
     "require": {
         "php": "^8.2",
-        "adaiasmagdiel/meta-ai-api": "dev-main",
+        "adaiasmagdiel/meta-ai-api": "dev-main#b481765dad535167d0615c0af3cbe3e1570a6960",
         "codewithkyrian/transformers": "^0.6.2",
         "inertiajs/inertia-laravel": "^2.0",
         "laravel/framework": "^12.0",

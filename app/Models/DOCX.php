@@ -3,8 +3,6 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Casts\Attribute;
-use Illuminate\Support\Facades\Storage;
 
 class DOCX extends Model
 {
@@ -21,13 +19,6 @@ class DOCX extends Model
         'stored_pdf_file_path', // Path to the converted PDF
         'position',
     ];
-
-    protected function storedPdfFilePath(): Attribute
-    {
-        return Attribute::make(
-            get: fn($value) => $value ? Storage::disk('s3')->url($value) : null
-        );
-    }
 
     /**
      * Retrieves all the chunk records associated with this file, which are records

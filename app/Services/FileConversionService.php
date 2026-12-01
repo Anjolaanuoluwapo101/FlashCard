@@ -8,19 +8,22 @@ use Illuminate\Support\Facades\Storage;
 
 class FileConversionService
 {
+    private const REQUEST_TIMEOUT = 60;
+    private const CONNECT_TIMEOUT = 5;
+
     protected $client;
     protected $serviceBaseUrl;
 
     public function __construct()
     {
-        $this->client = new Client();
+        $this->client = new Client(['timeout' => self::REQUEST_TIMEOUT, 'connect_timeout' => self::CONNECT_TIMEOUT]);
         $this->serviceBaseUrl = config('services.file_conversion.base_url');
     }
 
     /**
      * Ping the microservice until it's ready.
      */
-    public function waitForServiceReady($pingPath = '/ping.php', $maxAttempts = 30, $interval = 2)
+    public function waitForServiceReady($pingPath = '/ping.php', $maxAttempts = 10, $interval = 2)
     {
         $pingUrl = rtrim($this->serviceBaseUrl, '/') . $pingPath;
         for ($i = 0; $i < $maxAttempts; $i++) {
@@ -44,6 +47,20 @@ class FileConversionService
      */
     public function convertToPdf($file, $originalName)
     {
+        try {
+            return $this->doConvert($file, $originalName);
+        } catch (Throwable $e) {
+            Log::error('PDF conversion failed', ['error' => $e->getMessage()]);
+            return null;
+        }
+    }
+
+    private function doConvert($file, $originalName)
+    {
+        if (!$this->serviceBaseUrl) {
+            Log::warning('File conversion skipped: FILE_CONVERSION_BASE_URL is not configured');
+            return null;
+        }
         Log::info('Starting PDF conversion', ['originalName' => $originalName]);
         // Wait for service to be ready
         if (!$this->waitForServiceReady()) {
@@ -62,7 +79,7 @@ class FileConversionService
             ],
         ]);
         $data = json_decode($response->getBody(), true);
-        Log::info('Upload response', ['data' => $data]);
+        Log::info('Upload response received');
         if (!isset($data['status_url']) || !isset($data['file_url'])) {
             Log::error('Invalid response from conversion service', ['response' => $data]);
             return null;
@@ -70,7 +87,7 @@ class FileConversionService
         $statusUrl = $this->serviceBaseUrl . '/' . ltrim($data['status_url']);
         $fileUrl = $this->serviceBaseUrl . '/' . ltrim($data['file_url']);
         // Poll for status
-        $maxAttempts = 60;
+        $maxAttempts = 24;
         $interval = 5;
         for ($i = 0; $i < $maxAttempts; $i++) {
             try {

@@ -9,6 +9,7 @@ use App\Services\QuizAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -565,20 +566,47 @@ class QuizController extends Controller
             ->where('quiz_id', $quiz->id)
             ->first();
 
-        // Create the quiz attempt
-        $quizAttempt = QuizAttempt::create([
-            'user_id' => $user->id,
-            'quiz_id' => $quiz->id,
-            'status' => 'submitted',
-            'grading_status' => 'pending',
-            'submitted_at' => now(),
-        ]);
+        // Serialise per user so two concurrent submits can't both pass the retake check.
+        $quizAttempt = DB::transaction(function () use ($user, $quiz, $draft) {
+            User::whereKey($user->id)->lockForUpdate()->first();
 
-             // Record individual responses
-            $this->recordQuizResponses($quizAttempt, $draft);
+            $already = QuizAttempt::where('user_id', $user->id)
+                ->where('quiz_id', $quiz->id)
+                ->where('status', 'submitted')
+                ->exists();
+            if ($already && !$quiz->allow_retake) {
+                return null;
+            }
 
-        // Dispatch grading job
-        \App\Jobs\GradeQuizJob::dispatchSync($quizAttempt);
+            $attempt = QuizAttempt::create([
+                'user_id' => $user->id,
+                'quiz_id' => $quiz->id,
+                'status' => 'submitted',
+                'grading_status' => 'pending',
+                'submitted_at' => now(),
+            ]);
+            $this->recordQuizResponses($attempt, $draft);
+
+            return $attempt;
+        });
+
+        if (!$quizAttempt) {
+            return response()->json([
+                "message" => "You have already submitted this quiz. Retakes are not allowed.",
+            ], 409);
+        }
+
+        // Objective answers are graded now so weak areas are known immediately; theory grading calls the AI,
+        // so it runs on the queue and the attempt stays 'pending' until the worker finishes it.
+        app(\App\Services\GradingService::class)->gradeObjectiveResponses($quizAttempt);
+        $hasTheory = QuizResponse::where('quiz_attempt_id', $quizAttempt->id)
+            ->where('question_type', '!=', 'objective')
+            ->exists();
+        if ($hasTheory) {
+            \App\Jobs\GradeQuizJob::dispatch($quizAttempt);
+        } else {
+            \App\Jobs\GradeQuizJob::dispatchSync($quizAttempt);
+        }
 
         // --- Compute weak question set (incorrect answers) for Study Buddy sync ---
         $weakQuestionIds = QuizResponse::where('quiz_attempt_id', $quizAttempt->id)

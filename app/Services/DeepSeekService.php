@@ -43,9 +43,8 @@ class DeepSeekService implements AIServiceInterface
             if (!$response->successful()) {
                 Log::error('DeepSeek API error', [
                     'status' => $response->status(),
-                    'body' => $response->body(),
                 ]);
-                throw new \RuntimeException('DeepSeek API request failed: ' . $response->body());
+                throw new \RuntimeException('DeepSeek API request failed with status ' . $response->status());
             }
 
             $data = $response->json();

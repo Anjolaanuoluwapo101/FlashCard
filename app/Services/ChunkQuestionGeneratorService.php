@@ -128,7 +128,7 @@ class ChunkQuestionGeneratorService
                 }
                 $questions = $this->aiService->generateObjectiveQuestionsFromText($chunkText);
                 // log  questions
-                Log::info("Generated objective questions for chunk ID {$chunkRecord->id}", ['questions' => $questions]);
+                Log::info("Generated objective questions for chunk ID {$chunkRecord->id}", ['count' => count($questions)]);
                 foreach ($questions as $q) {
                     ObjectiveQuestion::create([
                         'file_chunk_question_id' => $chunkRecord->id,
