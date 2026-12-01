@@ -66,7 +66,6 @@ export default function Dashboard() {
         method: 'GET',
         headers: {
           'Accept': 'application/json',
-          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
         },
       });
 

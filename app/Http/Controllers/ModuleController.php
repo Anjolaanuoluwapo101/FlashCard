@@ -8,6 +8,7 @@ use App\Models\DOCX;
 use App\Models\ModuleFile;
 use App\Models\PDF;
 use App\Models\PPTX;
+use App\Services\MasteryProgressService;
 use Illuminate\Http\Request;
 
 class ModuleController extends Controller
@@ -64,6 +65,7 @@ class ModuleController extends Controller
             'name' => $request->name,
             'description' => $request->description,
         ]);
+        app(MasteryProgressService::class)->forgetUser($request->user()->id);
 
         return response()->json([
             'message' => 'Module updated successfully',
@@ -78,6 +80,7 @@ class ModuleController extends Controller
         }
 
         $module->delete();
+        app(MasteryProgressService::class)->forgetUser($request->user()->id);
 
         return response()->json(['message' => 'Module deleted successfully']);
     }
@@ -111,6 +114,7 @@ class ModuleController extends Controller
                 'module_id' => $module->id,
             ]
         );
+        app(MasteryProgressService::class)->forgetUser($request->user()->id);
 
         return response()->json(['message' => 'File added to module']);
     }
@@ -122,6 +126,7 @@ class ModuleController extends Controller
         }
 
         $moduleFile->delete();
+        app(MasteryProgressService::class)->forgetUser($request->user()->id);
 
         return response()->json(['message' => 'File removed from module']);
     }

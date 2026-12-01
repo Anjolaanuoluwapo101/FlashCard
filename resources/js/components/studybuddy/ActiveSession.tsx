@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ChevronLeft, ChevronRight, RotateCcw, CheckCircle2, XCircle, Brain, LayoutGrid, Type, Layers, Map, Info } from 'lucide-react';
+import { csrfHeaders } from '@/lib/csrf';
 
 interface Question {
     id: number;
@@ -48,7 +49,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    ...csrfHeaders(),
                     'Accept': 'application/json',
                 },
                 body: JSON.stringify({ quiz_id: quizId, current_mode: currentMode }),
@@ -101,7 +102,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    ...csrfHeaders(),
                     'Accept': 'application/json',
                 },
             });
@@ -124,7 +125,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    ...csrfHeaders(),
                     'Accept': 'application/json',
                 },
                 body: JSON.stringify({ section_index: index }),
@@ -146,7 +147,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    ...csrfHeaders(),
                     'Accept': 'application/json',
                 },
                 body: JSON.stringify({ answer }),
@@ -167,7 +168,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    ...csrfHeaders(),
                     'Accept': 'application/json',
                 },
                 body: JSON.stringify({ complexity: level }),

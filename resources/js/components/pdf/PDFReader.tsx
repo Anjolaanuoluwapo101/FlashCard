@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import highlighterColors from './highlighter-colors.json';
 import { usePage } from '@inertiajs/react';
+import { csrfHeaders } from '@/lib/csrf';
 
 // --- TYPES & INTERFACES ---
 
@@ -339,7 +340,6 @@ function PDFViewer({
                 JSON.stringify(note.rectangles) === JSON.stringify(props.highlightAreas)
             );
             const noteId = existingNote?.id;
-            console.log(props)
 
             return (
                 <div
@@ -526,7 +526,7 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                 headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '', 
+                    ...csrfHeaders(), 
                 },
                 body: JSON.stringify({
                     file_key: pdfKey,
@@ -567,7 +567,7 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                 headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '', 
+                    ...csrfHeaders(), 
                 },
                 body: JSON.stringify({
                     page_index: updatedNoteData.pageIndex,
@@ -603,7 +603,7 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                 headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
-                    'X-CSRF-TOKEN':  document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ||  '', 
+                    ...csrfHeaders(), 
                 },
             });
 
@@ -627,7 +627,7 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                 headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '', 
+                    ...csrfHeaders(), 
                 },
                 body: JSON.stringify({
                     file_key: pdfKey,

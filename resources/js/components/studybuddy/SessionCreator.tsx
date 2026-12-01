@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import InputError from '@/components/input-error';
 import { FilePlus2, ListChecks, Loader2 } from 'lucide-react';
+import { csrfHeaders } from '@/lib/csrf';
 
 interface FileType {
     id: number;
@@ -82,7 +83,7 @@ export default function SessionCreator({ onSessionCreated }: SessionCreatorProps
             
             const response = await axios.post(route('studybuddy.upload'), formData, {
                 headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    ...csrfHeaders(),
                     'Content-Type': 'multipart/form-data',
                 }
             });

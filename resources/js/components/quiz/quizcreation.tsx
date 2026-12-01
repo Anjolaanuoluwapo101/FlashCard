@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Settings2, Trophy, Clock, Lock, FileQuestion } from 'lucide-react';
+import { csrfHeaders } from '@/lib/csrf';
 
 interface QuizCreationProps {
   chunkIds: number[];
@@ -45,7 +46,7 @@ export default function QuizCreation({ chunkIds, onQuizCreated }: QuizCreationPr
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+          ...csrfHeaders(),
         },
         credentials: 'include',
         body: JSON.stringify({

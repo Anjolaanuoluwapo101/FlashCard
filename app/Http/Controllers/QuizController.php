@@ -670,6 +670,7 @@ class QuizController extends Controller
         }
 
         $quiz->delete();
+        app(MasteryProgressService::class)->forgetUser($user->id);
 
         return response()->json(['success' => true, 'message' => 'Quiz deleted successfully']);
     }

@@ -5,6 +5,7 @@ import Questions from '@/components/questions/questions';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Lock, Clock, Timer } from 'lucide-react';
+import { csrfHeaders } from '@/lib/csrf';
 
 interface ObjectiveQuestion {
   id: number;
@@ -85,7 +86,7 @@ export default function QuizAttempt({ linkId, passcode }: QuizAttemptProps) {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+          ...csrfHeaders(),
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -173,7 +174,7 @@ const handleSubmitQuiz = async (force: boolean = false) => {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+        ...csrfHeaders(),
       },
       credentials: 'include',
       body: JSON.stringify({ force }),

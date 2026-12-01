@@ -331,42 +331,10 @@ class FileHandler extends Controller
                 'file_type' => $fileType,
                 'file_id' => $existing->id,
             ]);
+            app(\App\Services\MasteryProgressService::class)->forgetUser($module->user_id);
         }
     }
 
-
-    //Currently not in use.
-    // public function getQuestions(FileRequest $request)
-    // {
-    //     $format = $request->input('format', 'objective'); // or 'theory'
-    //     $hashID = $request->input('hash');
-    //     $startPosition = $request->input('start_position', 0); //not in use
-    //     $chunkSize = 1000; // fixed at 1000.
-
-    //     $modelInstance = $this->fileModelFinder->findByHash($hashID);
-    //     if (!$modelInstance) {
-    //         return response()->json([ 'code' => 7, 'message' => 'File not found.'], 404);
-    //     }
-
-    //     $record = $this->chunkQuestionGenerator->findOrCreateChunkAndGenerateQuestions($modelInstance, $format, $startPosition, $chunkSize);
-
-    //     if ($record == null) {
-    //         return response()->json([ 'code' => 5, 'message' => 'No More Chunks'],404);
-    //     }
-
-    //     if($record == '</>'){
-    //         return response()->json([ 'code' => 3, 'message' => 'Next Chunk Could Not Be Created'], 404);
-    //     }
-
-    //     return response()->json([
-    //         'chunk' => [
-    //             'start' => $record->start_position,
-    //             'stop' => $record->stop_position,
-    //             'questions' => $format === 'objective' ? $record->objectiveQuestions : $record->theoryQuestions,
-    //             'format' => $record->format,
-    //         ]
-    //     ],200);
-    // }
 
 
     // List all uploaded files by the authenticated user

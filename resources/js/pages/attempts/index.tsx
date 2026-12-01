@@ -45,6 +45,10 @@ interface Props {
     moduleProgress: ModuleProgress[];
 }
 
+// Laravel sends pagination labels as HTML entities; map the known ones instead of injecting markup.
+const paginationLabel = (label: string): string =>
+    label.replace(/&laquo;/g, '«').replace(/&raquo;/g, '»').replace(/<[^>]*>/g, '');
+
 export default function Index({ initialAttempts, moduleProgress }: Props) {
     return (
         <AppLayout breadcrumbs={[{ title: 'Quiz History', href: '/quiz/attempts' }]}>
@@ -232,8 +236,9 @@ export default function Index({ initialAttempts, moduleProgress }: Props) {
                                     ? 'bg-primary border-primary text-white shadow-lg shadow-blue-100' 
                                     : 'bg-white border-slate-100 text-slate-400 hover:border-primary hover:text-primary'
                                 } ${!link.url && 'opacity-30 cursor-not-allowed pointer-events-none'}`}
-                                dangerouslySetInnerHTML={{ __html: link.label }}
-                            />
+                            >
+                                {paginationLabel(link.label)}
+                            </Link>
                         ))}
                     </div>
                 )}

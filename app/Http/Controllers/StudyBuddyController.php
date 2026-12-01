@@ -126,14 +126,12 @@ class StudyBuddyController extends Controller
                         ->latest()
                         ->first();
                 }
-                // var_dump($fileModel);
                 if (!$fileModel) {
                     $fileModel = $modelClass::where('user_id', $user->id)
                         ->where('stored_text_file_path', 'like', '%' . basename($result['text_file_path']) . '%')
                         ->latest()
                         ->first();
                 }
-                // var_dump($fileModel);
                 if ($fileModel) {
                     $results[] = $fileModel;
                 }

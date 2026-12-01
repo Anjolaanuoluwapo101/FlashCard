@@ -24,6 +24,7 @@ interface SessionListProps {
 export default function SessionList({ onResumeSession, refreshKey }: SessionListProps) {
     const [sessions, setSessions] = useState<Session[]>([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         fetchSessions();
@@ -31,11 +32,13 @@ export default function SessionList({ onResumeSession, refreshKey }: SessionList
 
     const fetchSessions = async () => {
         setLoading(true);
+        setError(null);
         try {
             const response = await axios.get('/study-buddy/sessions');
             setSessions(response.data.sessions);
         } catch (error) {
             console.error('Failed to fetch sessions', error);
+            setError('Could not load your past sessions.');
         } finally {
             setLoading(false);
         }
@@ -43,6 +46,19 @@ export default function SessionList({ onResumeSession, refreshKey }: SessionList
 
     if (loading) {
         return <div className="flex justify-center p-8 text-gray-500 italic">Loading past sessions...</div>;
+    }
+
+    if (error) {
+        return (
+            <Card className="border-red-200 bg-red-50">
+                <CardContent className="flex items-center justify-between p-4 text-red-700">
+                    <p>{error}</p>
+                    <button type="button" onClick={fetchSessions} className="text-sm font-semibold underline">
+                        Retry
+                    </button>
+                </CardContent>
+            </Card>
+        );
     }
 
     if (sessions.length === 0) {

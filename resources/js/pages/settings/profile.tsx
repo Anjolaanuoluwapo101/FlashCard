@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { csrfHeaders } from '@/lib/csrf';
 
 export default function Profile() {
     const { auth, aiModels = [], userAiModelSettings = [] } = usePage<any>().props;
@@ -40,11 +41,9 @@ export default function Profile() {
     // When model changes, just reset params to blank or user's saved
     const handleModelChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
         const id = Number(e.target.value);
-        console.log('id:' + id)
 
         setSelectedModelId(id);
         const model = aiModels.find((m: any) => m.id === id) || {};
-        console.log('model' + JSON.stringify(model))
         let reqParams: string[] = [];
         try {
             reqParams = JSON.parse(model.required_params || '[]');
@@ -52,7 +51,6 @@ export default function Profile() {
             reqParams = [];
         }
         const setting = userAiModelSettings.find((s: any) => s.ai_model_id === id);
-        console.log('Setting' + setting)
         if (setting && typeof setting.params === 'string') {
             try {
                 setParams(JSON.parse(setting.params));
@@ -70,7 +68,7 @@ export default function Profile() {
         setSaveMsg('');
         const resp = await fetch('/settings/ai-model', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '' },
+            headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
             body: JSON.stringify({ ai_model_id: selectedModelId, params: JSON.stringify(params) }),
         });
 

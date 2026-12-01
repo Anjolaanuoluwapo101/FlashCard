@@ -9,6 +9,7 @@ import QuizzesList from '@/components/quiz/quizzeslist';
 import { FileText, Layers, CheckCircle2, List, Loader2, Folder, Copy, Share2 } from 'lucide-react';
 import FileStatusDisplay from '@/components/common/FileStatusDisplay';
 import { Badge } from '@/components/ui/badge';
+import { csrfHeaders } from '@/lib/csrf';
 
 interface File {
   id: number;
@@ -152,7 +153,7 @@ export default function FileListAndChunkGeneration() {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+          ...csrfHeaders(),
         },
         credentials: 'include',
         body: JSON.stringify({
@@ -235,7 +236,7 @@ export default function FileListAndChunkGeneration() {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+        ...csrfHeaders(),
       },
       credentials: 'include',
       body: JSON.stringify({

@@ -75,7 +75,8 @@ export default function Mastery() {
   const [data, setData] = useState<MasteryData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const loadMastery = () => {
+    setLoading(true);
     fetch('/mastery/data', {
       headers: { Accept: 'application/json' },
       credentials: 'include',
@@ -85,9 +86,14 @@ export default function Mastery() {
         return res.json();
       })
       .then(setData)
-      .catch(err => console.error(err))
+      .catch(err => {
+        console.error(err);
+        setData(null);
+      })
       .finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(loadMastery, []);
 
   if (loading) {
     return (
@@ -106,6 +112,7 @@ export default function Mastery() {
         <Head title="Mastery Progress" />
         <div className="flex items-center justify-center h-64 text-red-600 font-bold">
           Failed to load mastery data
+          <button type="button" onClick={loadMastery} className="ml-4 text-sm underline">Retry</button>
         </div>
       </AppLayout>
     );

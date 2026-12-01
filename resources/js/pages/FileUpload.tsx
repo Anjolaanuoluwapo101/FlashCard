@@ -1,6 +1,7 @@
 import { Head } from '@inertiajs/react';
 import { FormEventHandler, useState, useEffect } from 'react';
 import axios from 'axios';
+import { csrfHeaders } from '@/lib/csrf';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -63,7 +64,7 @@ export default function FileUpload() {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
-          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+          ...csrfHeaders(),
         },
         credentials: 'include',
         body: JSON.stringify({ name }),
@@ -132,7 +133,7 @@ export default function FileUpload() {
         // session and rejects the CSRF token. (fetch uses same-origin by default.)
         withCredentials: true,
         headers: {
-          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+          ...csrfHeaders(),
           'Accept': 'application/json',
           'Content-Type': 'multipart/form-data',
         },
