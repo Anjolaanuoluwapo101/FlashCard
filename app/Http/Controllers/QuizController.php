@@ -242,14 +242,32 @@ class QuizController extends Controller
         $quizzes = Quiz::where('user_id', $user->id)->get();
         $now = Carbon::now();
 
-        // For each quiz, get its chunk_ids and append computed statuses
+        // Load related rows once for the whole list instead of three queries per quiz.
+        $allChunkIds = $quizzes->flatMap(fn ($q) => is_array($q->chunk_ids) ? $q->chunk_ids : [])->unique()->values();
+        $chunksById = $allChunkIds->isEmpty()
+            ? collect()
+            : FileChunkQuestion::whereIn('id', $allChunkIds)->orderBy('id')->get()->keyBy('id');
+        $quizIds = $quizzes->pluck('id');
+        $attemptsByQuiz = QuizAttempt::where('user_id', $user->id)
+            ->whereIn('quiz_id', $quizIds)
+            ->where('status', 'submitted')
+            ->orderBy('id')
+            ->get()
+            ->unique('quiz_id')
+            ->keyBy('quiz_id');
+        $draftQuizIds = QuestionDraft::where('user_id', $user->id)
+            ->whereIn('quiz_id', $quizIds)
+            ->pluck('quiz_id')
+            ->flip();
+
         foreach ($quizzes as $quiz) {
-            $chunkIds = $quiz->chunk_ids; // This is an array
-            if (is_array($chunkIds)) {
-                $quiz['file_chunk_questions'] = FileChunkQuestion::whereIn('id', $chunkIds)->get();
-            } else {
-                $quiz['file_chunk_questions'] = [];
-            }
+            $quizChunks = collect(is_array($quiz->chunk_ids) ? $quiz->chunk_ids : [])
+                ->map(fn ($id) => $chunksById->get($id))
+                ->filter()
+                ->sortBy('id')
+                ->values();
+            $quiz['file_chunk_questions'] = $quizChunks;
+            $quiz->preloadedChunks = $quizChunks->map(fn ($c) => $c->only(['id', 'summary']));
 
             // 1. Availability Status
             $availabilityStatus = 'active';
@@ -264,21 +282,14 @@ class QuizController extends Controller
             $quiz['requires_passcode'] = !empty($quiz->passcode);
 
             // 3. Attempt Status
-            $attempt = QuizAttempt::where('user_id', $user->id)
-                ->where('quiz_id', $quiz->id)
-                ->where('status', 'submitted')
-                ->first();
-            
+            $attempt = $attemptsByQuiz->get($quiz->id);
             $quiz['is_attempted'] = !!$attempt;
             if ($attempt) {
                 $quiz['attempt_id'] = $attempt->id;
             }
 
             // 4. Draft Status
-            $draft = QuestionDraft::where('user_id', $user->id)
-                ->where('quiz_id', $quiz->id)
-                ->first();
-            $quiz['has_draft'] = !!$draft;
+            $quiz['has_draft'] = $draftQuizIds->has($quiz->id);
         }
 
         return response()->json(['quizzes' => $quizzes]);
@@ -607,6 +618,7 @@ class QuizController extends Controller
         } else {
             \App\Jobs\GradeQuizJob::dispatchSync($quizAttempt);
         }
+        app(\App\Services\MasteryProgressService::class)->forgetUser($user->id);
 
         // --- Compute weak question set (incorrect answers) for Study Buddy sync ---
         $weakQuestionIds = QuizResponse::where('quiz_attempt_id', $quizAttempt->id)

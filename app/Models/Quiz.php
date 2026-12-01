@@ -40,8 +40,18 @@ class Quiz extends Model
 
     protected $appends = ['chunks'];
 
+    /**
+     * Chunks a list endpoint already loaded in bulk, so serializing many quizzes doesn't query per quiz.
+     * A plain property is not part of toArray().
+     */
+    public ?\Illuminate\Support\Collection $preloadedChunks = null;
+
     public function getChunksAttribute()
     {
+        if ($this->preloadedChunks !== null) {
+            return $this->preloadedChunks;
+        }
+
         return FileChunkQuestion::whereIn('id', $this->chunk_ids ?? [])
             ->orderByRaw('id ASC') // Assuming they want them in order of ID
             ->get(['id', 'summary']);

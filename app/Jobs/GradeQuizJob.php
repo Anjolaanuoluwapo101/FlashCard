@@ -31,7 +31,7 @@ class GradeQuizJob implements ShouldQueue
                 'graded_at' => now(),
             ]);
 
-            // Option to notify user - dispatch event here if needed
+            app(\App\Services\MasteryProgressService::class)->forgetUser($this->attempt->user_id);
         } catch (\Exception $e) {
             Log::error('Quiz grading failed', [
                 'attempt_id' => $this->attempt->id,

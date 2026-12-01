@@ -8,6 +8,7 @@ use App\Models\ObjectiveQuestion;
 use App\Models\TheoryQuestion;
 use App\Models\QuestionComplexity;
 use App\Models\QuizAttempt;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Computes student mastery progress per module.
@@ -22,9 +23,17 @@ use App\Models\QuizAttempt;
  * IMPORTANT: question IDs are only unique WITHIN their own table, so an
  * objective_question and a theory_question can share the same id. Every
  * question lookup must therefore be scoped by (question_id, question_type).
+ *
+ * Every public report loads its data with a fixed number of queries (no
+ * per-module / per-chunk lookups) and is cached briefly per user. Call
+ * forgetUser() after anything that changes quiz attempts or complexities.
  */
 class MasteryProgressService
 {
+    private const CACHE_TTL_SECONDS = 60;
+    private const MASTERED_LEVEL = 3;
+    private const STRUGGLING_LEVEL = 1;
+
     // Map short file type strings to Eloquent class names
     protected array $fileTypeMap = [
         'pdf'  => \App\Models\PDF::class,
@@ -35,45 +44,43 @@ class MasteryProgressService
     ];
 
     /**
+     * Invalidate every cached report for a user. A version counter avoids having to know
+     * every key (limits and day ranges vary) and works on any cache driver.
+     */
+    public function forgetUser(int $userId): void
+    {
+        Cache::forever($this->versionKey($userId), $this->version($userId) + 1);
+    }
+
+    /**
      * Get mastery progress for every module belonging to a user.
      */
     public function getModuleProgress(int $userId): array
     {
-        $modules = Module::where('user_id', $userId)
-            ->with('moduleFiles')
-            ->get();
+        return $this->remember($userId, 'modules', function () use ($userId) {
+            $snapshot = $this->snapshot($userId);
 
-        $complexityMap = $this->getComplexityMapForUser($userId);
+            $progress = [];
+            foreach ($snapshot['modules'] as $module) {
+                $counts = $this->tally($module['chunk_ids'], $snapshot);
+                $progress[] = [
+                    'module_id' => $module['id'],
+                    'module_name' => $module['name'],
+                    'file_count' => $module['file_count'],
+                    'total_questions' => $counts['total'],
+                    'mastered_questions' => $counts['mastered'],
+                    'struggling_questions' => $counts['struggling'],
+                    'mastery_percent' => $counts['total'] > 0
+                        ? round(($counts['mastered'] / $counts['total']) * 100, 1)
+                        : 0,
+                ];
+            }
 
-        $progress = [];
-        foreach ($modules as $module) {
-            $progress[] = $this->buildModuleProgress($module, $complexityMap);
-        }
+            // Strongest modules first
+            usort($progress, fn ($a, $b) => $b['mastery_percent'] <=> $a['mastery_percent']);
 
-        // Strongest modules first
-        usort($progress, fn ($a, $b) => $b['mastery_percent'] - $a['mastery_percent']);
-
-        return $progress;
-    }
-
-    /**
-     * Build the progress payload for a single module.
-     */
-    protected function buildModuleProgress(Module $module, array $complexityMap): array
-    {
-        $counts = $this->tallyChunkQuestions($this->getChunkIdsForModule($module), $complexityMap);
-
-        return [
-            'module_id' => $module->id,
-            'module_name' => $module->name,
-            'file_count' => $module->moduleFiles->count(),
-            'total_questions' => $counts['total'],
-            'mastered_questions' => $counts['mastered'],
-            'struggling_questions' => $counts['struggling'],
-            'mastery_percent' => $counts['total'] > 0
-                ? round(($counts['mastered'] / $counts['total']) * 100, 1)
-                : 0,
-        ];
+            return $progress;
+        });
     }
 
     /**
@@ -82,84 +89,252 @@ class MasteryProgressService
      */
     public function getChunkIdsForModule(Module $module): array
     {
-        $chunkIds = [];
+        $module->loadMissing('moduleFiles');
 
-        foreach ($module->moduleFiles as $mf) {
-            $fileType = $mf->file_type;
-            if (class_exists($fileType)) {
-                $eloquentType = $fileType;
-            } else {
-                $eloquentType = $this->fileTypeMap[$fileType] ?? $fileType;
-            }
-
-            $chunks = FileChunkQuestion::where('file_id', $mf->file_id)
-                ->where('file_type', $eloquentType)
-                ->pluck('id');
-
-            $chunkIds = array_merge($chunkIds, $chunks->toArray());
-        }
-
-        return array_unique($chunkIds);
+        return array_values(array_unique($this->chunksByFile($module->moduleFiles->all())['all']));
     }
 
     /**
-     * Every FileChunkQuestion ID across all of the user's modules.
+     * Get weak areas (complexity = 1 questions) per module, sorted by count.
      */
-    public function getAllChunkIdsForUser(int $userId): array
+    public function getWeakAreas(int $userId, int $limit = 5): array
+    {
+        return $this->remember($userId, "weak:{$limit}", function () use ($userId, $limit) {
+            $snapshot = $this->snapshot($userId);
+            $weakAreas = [];
+
+            foreach ($snapshot['modules'] as $module) {
+                $counts = $this->tally($module['chunk_ids'], $snapshot);
+
+                if ($counts['struggling'] > 0) {
+                    $weakAreas[] = [
+                        'module_id' => $module['id'],
+                        'module_name' => $module['name'],
+                        'chunk_id' => null,
+                        'summary' => null,
+                        'weak_question_count' => $counts['struggling'],
+                    ];
+                }
+            }
+
+            usort($weakAreas, fn ($a, $b) => $b['weak_question_count'] <=> $a['weak_question_count']);
+
+            return array_slice($weakAreas, 0, $limit);
+        });
+    }
+
+    /**
+     * Weak-area heatmap: one row per chunk across all modules.
+     * Rows are sorted by struggling count (worst first).
+     */
+    public function getWeakAreaHeatmap(int $userId, int $limit = 50): array
+    {
+        return $this->remember($userId, "heatmap:{$limit}", function () use ($userId, $limit) {
+            $snapshot = $this->snapshot($userId);
+            $rows = [];
+
+            foreach ($snapshot['modules'] as $module) {
+                foreach ($module['chunk_ids'] as $chunkId) {
+                    $counts = $this->tally([$chunkId], $snapshot);
+                    if ($counts['total'] === 0) {
+                        continue;
+                    }
+
+                    $rows[] = [
+                        'module_id' => $module['id'],
+                        'module_name' => $module['name'],
+                        'chunk_id' => $chunkId,
+                        'summary' => $snapshot['summaries'][$chunkId] ?? null,
+                        'total_questions' => $counts['total'],
+                        'mastered_questions' => $counts['mastered'],
+                        'struggling_questions' => $counts['struggling'],
+                        'mastery_percent' => round(($counts['mastered'] / $counts['total']) * 100, 1),
+                        'heat' => $this->heatLevel($counts['struggling'], $counts['total']),
+                    ];
+                }
+            }
+
+            usort($rows, fn ($a, $b) => $b['struggling_questions'] <=> $a['struggling_questions']);
+
+            return array_slice($rows, 0, $limit);
+        });
+    }
+
+    /**
+     * Mastery trend over time: cumulative mastered questions per day,
+     * plus the average quiz score recorded on each day.
+     */
+    public function getMasteryTrend(int $userId, int $days = 30): array
+    {
+        return $this->remember($userId, "trend:{$days}", function () use ($userId, $days) {
+            $snapshot = $this->snapshot($userId);
+
+            $totalQuestions = count($snapshot['question_keys']);
+            $totalMastered = 0;
+            $masteredByDay = [];
+
+            foreach ($snapshot['complexities'] as $key => $row) {
+                if ($row['level'] !== self::MASTERED_LEVEL || !isset($snapshot['question_keys'][$key])) {
+                    continue;
+                }
+                $totalMastered++;
+                $masteredByDay[$row['day']] = ($masteredByDay[$row['day']] ?? 0) + 1;
+            }
+
+            $scoresByDay = QuizAttempt::where('user_id', $userId)
+                ->where('status', 'submitted')
+                ->whereNotNull('submitted_at')
+                ->where('submitted_at', '>=', now()->subDays($days)->startOfDay())
+                ->get(['submitted_at', 'total_score'])
+                ->groupBy(fn ($attempt) => $attempt->submitted_at->format('Y-m-d'))
+                ->map(fn ($rows) => round($rows->avg('total_score'), 1))
+                ->toArray();
+
+            // Build a continuous day series so the chart has no gaps
+            $series = [];
+            $running = 0;
+            for ($i = $days - 1; $i >= 0; $i--) {
+                $date = now()->subDays($i)->format('Y-m-d');
+                $running += $masteredByDay[$date] ?? 0;
+                $series[] = [
+                    'date' => $date,
+                    'mastered_cumulative' => $running,
+                    'avg_score' => $scoresByDay[$date] ?? null,
+                ];
+            }
+
+            return [
+                'series' => $series,
+                'total_questions' => $totalQuestions,
+                'total_mastered' => $totalMastered,
+                'overall_percent' => $totalQuestions > 0
+                    ? round(($totalMastered / $totalQuestions) * 100, 1)
+                    : 0,
+            ];
+        });
+    }
+
+    private function remember(int $userId, string $report, \Closure $build): array
+    {
+        $key = "mastery:{$userId}:v{$this->version($userId)}:{$report}";
+
+        return Cache::remember($key, self::CACHE_TTL_SECONDS, $build);
+    }
+
+    private function versionKey(int $userId): string
+    {
+        return "mastery:{$userId}:version";
+    }
+
+    private function version(int $userId): int
+    {
+        return (int) Cache::get($this->versionKey($userId), 0);
+    }
+
+    /**
+     * Load everything a report needs in a fixed number of queries:
+     * modules + files, chunks, objective/theory question ids, and the user's complexities.
+     */
+    private function snapshot(int $userId): array
     {
         $modules = Module::where('user_id', $userId)->with('moduleFiles')->get();
 
-        $chunkIds = [];
+        $moduleData = [];
+        $allChunkIds = [];
+        $summaries = [];
+
+        $files = $modules->flatMap(fn ($m) => $m->moduleFiles)->all();
+        $chunks = $this->chunksByFile($files);
+        $summaries = $chunks['summaries'];
+
         foreach ($modules as $module) {
-            $chunkIds = array_merge($chunkIds, $this->getChunkIdsForModule($module));
+            $chunkIds = [];
+            foreach ($module->moduleFiles as $file) {
+                $chunkIds = array_merge($chunkIds, $chunks['by_file'][$this->fileKey($file)] ?? []);
+            }
+            $chunkIds = array_values(array_unique($chunkIds));
+            $allChunkIds = array_merge($allChunkIds, $chunkIds);
+
+            $moduleData[] = [
+                'id' => $module->id,
+                'name' => $module->name,
+                'file_count' => $module->moduleFiles->count(),
+                'chunk_ids' => $chunkIds,
+            ];
         }
 
-        return array_unique($chunkIds);
-    }
+        $allChunkIds = array_values(array_unique($allChunkIds));
 
-    /**
-     * All question IDs the user owns, split by question type.
-     * IDs are NOT de-duplicated across types because they are separate tables.
-     */
-    protected function getUserQuestionsByType(int $userId): array
-    {
-        $chunkIds = $this->getAllChunkIdsForUser($userId);
+        // chunk id => list of "type:id" keys; question_keys is the de-duplicated owned set.
+        $chunkQuestions = [];
+        $questionKeys = [];
+        if ($allChunkIds) {
+            foreach (['objective' => ObjectiveQuestion::class, 'theory' => TheoryQuestion::class] as $type => $model) {
+                foreach ($model::whereIn('file_chunk_question_id', $allChunkIds)->get(['id', 'file_chunk_question_id']) as $q) {
+                    $key = $this->questionKey($type, $q->id);
+                    $chunkQuestions[$q->file_chunk_question_id][] = $key;
+                    $questionKeys[$key] = true;
+                }
+            }
+        }
 
-        if (empty($chunkIds)) {
-            return ['objective' => [], 'theory' => []];
+        $complexities = [];
+        if ($questionKeys) {
+            foreach (QuestionComplexity::where('user_id', $userId)->get(['question_id', 'question_type', 'complexity', 'updated_at']) as $row) {
+                $complexities[$this->questionKey($row->question_type, $row->question_id)] = [
+                    'level' => (int) $row->complexity,
+                    'day' => $row->updated_at->format('Y-m-d'),
+                ];
+            }
         }
 
         return [
-            'objective' => ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds)->pluck('id')->toArray(),
-            'theory' => TheoryQuestion::whereIn('file_chunk_question_id', $chunkIds)->pluck('id')->toArray(),
+            'modules' => $moduleData,
+            'summaries' => $summaries,
+            'chunk_questions' => $chunkQuestions,
+            'question_keys' => $questionKeys,
+            'complexities' => $complexities,
         ];
     }
 
     /**
-     * Build a "type:id" => complexity map for every question the user owns.
-     * One query per question type instead of one per chunk.
+     * Resolve the chunk ids for a set of module files with one query per file type.
+     *
+     * @return array{by_file: array<string, int[]>, all: int[], summaries: array<int, ?string>}
      */
-    protected function getComplexityMapForUser(int $userId): array
+    private function chunksByFile(array $files): array
     {
-        $byType = $this->getUserQuestionsByType($userId);
-        $map = [];
+        $idsByType = [];
+        foreach ($files as $file) {
+            $idsByType[$this->eloquentType($file->file_type)][] = $file->file_id;
+        }
 
-        foreach ($byType as $type => $ids) {
-            if (empty($ids)) {
-                continue;
-            }
-
-            $rows = QuestionComplexity::where('user_id', $userId)
-                ->whereIn('question_id', $ids)
-                ->where('question_type', $type)
-                ->get(['question_id', 'complexity', 'question_type']);
+        $byFile = [];
+        $all = [];
+        $summaries = [];
+        foreach ($idsByType as $type => $fileIds) {
+            $rows = FileChunkQuestion::where('file_type', $type)
+                ->whereIn('file_id', array_unique($fileIds))
+                ->get(['id', 'file_id', 'file_type', 'summary']);
 
             foreach ($rows as $row) {
-                $map[$this->questionKey($type, $row->question_id)] = (int) $row->complexity;
+                $byFile[$type . '#' . $row->file_id][] = $row->id;
+                $all[] = $row->id;
+                $summaries[$row->id] = $row->summary;
             }
         }
 
-        return $map;
+        return ['by_file' => $byFile, 'all' => $all, 'summaries' => $summaries];
+    }
+
+    private function fileKey($file): string
+    {
+        return $this->eloquentType($file->file_type) . '#' . $file->file_id;
+    }
+
+    private function eloquentType(string $fileType): string
+    {
+        return class_exists($fileType) ? $fileType : ($this->fileTypeMap[$fileType] ?? $fileType);
     }
 
     /**
@@ -173,104 +348,25 @@ class MasteryProgressService
     /**
      * Tally total / mastered / struggling questions across the given chunks.
      */
-    protected function tallyChunkQuestions(array $chunkIds, array $complexityMap): array
+    private function tally(array $chunkIds, array $snapshot): array
     {
         $total = 0;
         $mastered = 0;
         $struggling = 0;
 
         foreach ($chunkIds as $chunkId) {
-            foreach (['objective', 'theory'] as $type) {
-                $model = $type === 'objective' ? ObjectiveQuestion::class : TheoryQuestion::class;
-                $ids = $model::where('file_chunk_question_id', $chunkId)->pluck('id');
-
-                foreach ($ids as $id) {
-                    $total++;
-                    $level = $complexityMap[$this->questionKey($type, $id)] ?? null;
-                    if ($level === 3) {
-                        $mastered++;
-                    } elseif ($level === 1) {
-                        $struggling++;
-                    }
+            foreach ($snapshot['chunk_questions'][$chunkId] ?? [] as $key) {
+                $total++;
+                $level = $snapshot['complexities'][$key]['level'] ?? null;
+                if ($level === self::MASTERED_LEVEL) {
+                    $mastered++;
+                } elseif ($level === self::STRUGGLING_LEVEL) {
+                    $struggling++;
                 }
             }
         }
 
         return ['total' => $total, 'mastered' => $mastered, 'struggling' => $struggling];
-    }
-
-    /**
-     * Get weak areas (complexity = 1 questions) per module, sorted by count.
-     */
-    public function getWeakAreas(int $userId, int $limit = 5): array
-    {
-        $modules = Module::where('user_id', $userId)
-            ->with('moduleFiles')
-            ->get();
-
-        $complexityMap = $this->getComplexityMapForUser($userId);
-
-        $weakAreas = [];
-
-        foreach ($modules as $module) {
-            $counts = $this->tallyChunkQuestions($this->getChunkIdsForModule($module), $complexityMap);
-
-            if ($counts['struggling'] > 0) {
-                $weakAreas[] = [
-                    'module_id' => $module->id,
-                    'module_name' => $module->name,
-                    'chunk_id' => null,
-                    'summary' => null,
-                    'weak_question_count' => $counts['struggling'],
-                ];
-            }
-        }
-
-        usort($weakAreas, fn ($a, $b) => $b['weak_question_count'] - $a['weak_question_count']);
-
-        return array_slice($weakAreas, 0, $limit);
-    }
-
-    /**
-     * Weak-area heatmap: one row per chunk across all modules.
-     * Rows are sorted by struggling count (worst first).
-     */
-    public function getWeakAreaHeatmap(int $userId, int $limit = 50): array
-    {
-        $modules = Module::where('user_id', $userId)->with('moduleFiles')->get();
-        $complexityMap = $this->getComplexityMapForUser($userId);
-
-        $rows = [];
-
-        foreach ($modules as $module) {
-            foreach ($this->getChunkIdsForModule($module) as $chunkId) {
-                $chunk = FileChunkQuestion::find($chunkId);
-                if (!$chunk) {
-                    continue;
-                }
-
-                $counts = $this->tallyChunkQuestions([$chunkId], $complexityMap);
-                if ($counts['total'] === 0) {
-                    continue;
-                }
-
-                $rows[] = [
-                    'module_id' => $module->id,
-                    'module_name' => $module->name,
-                    'chunk_id' => $chunkId,
-                    'summary' => $chunk->summary,
-                    'total_questions' => $counts['total'],
-                    'mastered_questions' => $counts['mastered'],
-                    'struggling_questions' => $counts['struggling'],
-                    'mastery_percent' => round(($counts['mastered'] / $counts['total']) * 100, 1),
-                    'heat' => $this->heatLevel($counts['struggling'], $counts['total']),
-                ];
-            }
-        }
-
-        usort($rows, fn ($a, $b) => $b['struggling_questions'] - $a['struggling_questions']);
-
-        return array_slice($rows, 0, $limit);
     }
 
     /**
@@ -289,68 +385,5 @@ class MasteryProgressService
             $ratio >= 0.25 => 'weak',
             default => 'fair',
         };
-    }
-
-    /**
-     * Mastery trend over time: cumulative mastered questions per day,
-     * plus the average quiz score recorded on each day.
-     */
-    public function getMasteryTrend(int $userId, int $days = 30): array
-    {
-        $byType = $this->getUserQuestionsByType($userId);
-
-        $totalQuestions = count($byType['objective']) + count($byType['theory']);
-        $totalMastered = 0;
-        $masteredByDay = [];
-
-        foreach ($byType as $type => $ids) {
-            if (empty($ids)) {
-                continue;
-            }
-
-            $rows = QuestionComplexity::where('user_id', $userId)
-                ->whereIn('question_id', $ids)
-                ->where('question_type', $type)
-                ->where('complexity', 3)
-                ->get();
-
-            foreach ($rows as $row) {
-                $totalMastered++;
-                $day = $row->updated_at->format('Y-m-d');
-                $masteredByDay[$day] = ($masteredByDay[$day] ?? 0) + 1;
-            }
-        }
-
-        // Quiz scores per day
-        $scoresByDay = QuizAttempt::where('user_id', $userId)
-            ->where('status', 'submitted')
-            ->whereNotNull('submitted_at')
-            ->where('submitted_at', '>=', now()->subDays($days)->startOfDay())
-            ->get()
-            ->groupBy(fn ($attempt) => $attempt->submitted_at->format('Y-m-d'))
-            ->map(fn ($rows) => round($rows->avg('total_score'), 1))
-            ->toArray();
-
-        // Build a continuous day series so the chart has no gaps
-        $series = [];
-        $running = 0;
-        for ($i = $days - 1; $i >= 0; $i--) {
-            $date = now()->subDays($i)->format('Y-m-d');
-            $running += $masteredByDay[$date] ?? 0;
-            $series[] = [
-                'date' => $date,
-                'mastered_cumulative' => $running,
-                'avg_score' => $scoresByDay[$date] ?? null,
-            ];
-        }
-
-        return [
-            'series' => $series,
-            'total_questions' => $totalQuestions,
-            'total_mastered' => $totalMastered,
-            'overall_percent' => $totalQuestions > 0
-                ? round(($totalMastered / $totalQuestions) * 100, 1)
-                : 0,
-        ];
     }
 }

@@ -478,6 +478,7 @@ class StudyBuddyController extends Controller
                 'complexity' => $request->input('complexity')
             ]
         );
+        app(\App\Services\MasteryProgressService::class)->forgetUser($session->user_id);
 
         return response()->json([
             'message' => 'Complexity tagged successfully',
@@ -613,6 +614,7 @@ Respond ONLY with a valid JSON object in this exact format:
                 'complexity' => $newComplexity,
             ]
         );
+        app(\App\Services\MasteryProgressService::class)->forgetUser($session->user_id);
 
         // Return feedback
         return response()->json([
