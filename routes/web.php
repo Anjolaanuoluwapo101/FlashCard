@@ -16,7 +16,6 @@ use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\MasteryController;
 
 
-// ini_set('max_execution_time', 300); // Increase max execution time to 5 minutes
 
 Route::get('/', function () {
     // return Inertia::render('welcome');
@@ -85,7 +84,6 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
 
         //submit the quiz for the current user. All questions must be attempted.
         Route::post('/submit/{linkId}', [QuizController::class, 'submitQuiz'])->middleware('throttle:ai')->name('quiz.submitQuiz');
-        // Route::post('/attempt/{linkId}', [QuizController::class, 'attemptQuiz'])->name('quiz.attempt');
         Route::delete('/delete/{id}', [QuizController::class, 'deleteQuiz'])->name('quiz.delete');
     
         Route::get('/attempts/', [AttemptController::class, 'index'])->name('attempts.index');
@@ -125,12 +123,6 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
 
         Route::post('/drawings', [ReadBuddyController::class, 'storeDrawing']);
         Route::get('/drawings/{pdf_key}', [ReadBuddyController::class, 'loadDrawings']);
-    });
-
-    Route::prefix('gen-ai')->group(function () {
-        Route::get('/gemini/view', function () {
-            return Inertia::render('GeminiDemo');
-        });
     });
 
     // Draft routes
