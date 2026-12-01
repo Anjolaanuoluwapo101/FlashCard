@@ -143,8 +143,8 @@ class StudyBuddyController extends Controller
         // Handle file hashes (fetch existing file models)
         if (!empty($fileHashes)) {
             foreach ($fileHashes as $hash) {
-                $fileModel = $fileModelFinder->findByHash($hash);
-                if ($fileModel && $fileModel->user_id === $user->id) {
+                $fileModel = $fileModelFinder->findByHash($hash, $user->id);
+                if ($fileModel) {
                     $results[] = $fileModel;
                 }
             }
@@ -449,13 +449,14 @@ class StudyBuddyController extends Controller
             ->where('user_id', $user->id)
             ->firstOrFail();
 
-        // Find the question (objective or theory)
-        $question = ObjectiveQuestion::find($questionId);
+        // Only questions belonging to this session's quiz may be tagged.
+        $chunkIds = Quiz::findOrFail($session->quiz_id)->chunk_ids ?? [];
+        $question = ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds)->find($questionId);
         $questionType = null;
         if ($question) {
             $questionType = 'objective';
         } else {
-            $question = TheoryQuestion::find($questionId);
+            $question = TheoryQuestion::whereIn('file_chunk_question_id', $chunkIds)->find($questionId);
             if ($question) {
                 $questionType = 'theory';
             }
@@ -509,14 +510,17 @@ class StudyBuddyController extends Controller
         $answer = $request->input('answer');
         $mode = $session->current_mode;
 
-        // Find the question based on mode
+        // Find the question based on mode, restricted to this quiz so ids from other quizzes can't be probed.
+        $chunkIds = $quiz->chunk_ids ?? [];
+        $objectives = ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds);
+        $theories = TheoryQuestion::whereIn('file_chunk_question_id', $chunkIds);
         if ($mode === 'objective') {
-            $question = ObjectiveQuestion::find($questionId);
+            $question = $objectives->find($questionId);
         } else if ($mode === 'theory') {
-            $question = TheoryQuestion::find($questionId);
+            $question = $theories->find($questionId);
         } else if ($mode === 'mixed') {
             // Try both
-            $question = ObjectiveQuestion::find($questionId) ?? TheoryQuestion::find($questionId);
+            $question = $objectives->find($questionId) ?? $theories->find($questionId);
         } else {
             $question = null;
         }

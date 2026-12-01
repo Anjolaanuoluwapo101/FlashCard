@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Quiz;
 use App\Models\FileChunkQuestion;
 use App\Services\ChunkQuestionGeneratorService;
+use App\Services\QuizAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,9 @@ use App\Models\QuestionDraft;
 
 class QuizController extends Controller
 {
+    // Matches the grace already allowed for time-limited submissions.
+    private const SUBMIT_GRACE_SECONDS = 30;
+
     protected ChunkQuestionGeneratorService $chunkQuestionGenerator;
 
     public function __construct(ChunkQuestionGeneratorService $chunkQuestionGenerator)
@@ -36,7 +40,11 @@ class QuizController extends Controller
 
         $validator = Validator::make($request->all(), [
             'chunk_ids' => 'required|array|min:1',
-            'chunk_ids.*' => 'integer|exists:file_chunk_questions,id',
+            'chunk_ids.*' => [
+                'integer',
+                // A quiz may only be built from the creator's own chunks.
+                \Illuminate\Validation\Rule::exists('file_chunk_questions', 'id')->where('user_id', $user->id),
+            ],
             'passcode' => 'nullable|string',
             'question_format' => 'required|string|in:objective,theory,mixed',
             'title' => 'required|string|max:255',
@@ -116,22 +124,10 @@ class QuizController extends Controller
             return response()->json(['message' => 'Quiz not found'], 404);
         }
         
-        // Check passcode if set (Hashed check)
-        if ($quiz->passcode) {
-            $providedPasscode = $request->input('passcode');
-            if (!$providedPasscode || !\Illuminate\Support\Facades\Hash::check($providedPasscode, $quiz->passcode)) {
-                return response()->json(['message' => 'Invalid passcode'], 403);
-            }
+        if ($denied = app(QuizAccessService::class)->deny($request, $quiz)) {
+            return $denied;
         }
-        
-        // Check availability window
         $now = Carbon::now();
-        if ($quiz->start_time && $now->lt($quiz->start_time)) {
-            return response()->json(['message' => 'Quiz not started yet', 'starts_at' => $quiz->start_time->toDateTimeString()], 403);
-        }
-        if ($quiz->end_time && $now->gt($quiz->end_time)) {
-            return response()->json(['message' => 'Quiz expired', 'expired_at' => $quiz->end_time->toDateTimeString()], 403);
-        }
 
         // --- Live Attempt Timer Logic ---
         $timeLeft = null;
@@ -502,6 +498,10 @@ class QuizController extends Controller
         $quiz = Quiz::where("link_id", $linkId)->first();
         if (!$quiz) {
             return response()->json(["message" => "Quiz not found."], 404);
+        }
+
+        if ($denied = app(QuizAccessService::class)->deny($request, $quiz, self::SUBMIT_GRACE_SECONDS)) {
+            return $denied;
         }
 
         // --- Prevent retake (unless allowed) ---

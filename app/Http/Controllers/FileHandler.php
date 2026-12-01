@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Http\Requests\FileUploadRequest;
 use App\Http\Requests\FileRequest;
 use App\Factories\FileModelFinder;
+use App\Models\Module;
+use App\Models\ModuleFile;
 use App\Models\PDF;
 use App\Models\PPT;
 use App\Models\PPTX;
@@ -24,6 +26,17 @@ use App\Services\FileConversionService;
 
 class FileHandler extends Controller
 {
+    // Short names stored on ModuleFile::file_type; ppt/doc are not processed so cannot be attached.
+    private const MODULE_FILE_TYPES = ['pdf', 'pptx', 'docx'];
+
+    private const CHUNKABLE_FILE_MODELS = [
+        PDF::class,
+        PPT::class,
+        PPTX::class,
+        DOC::class,
+        DOCX::class,
+    ];
+
     protected $chunk;
     protected PDFReader $pdfReader;
     protected PPTXReader $pptxReader;
@@ -71,6 +84,17 @@ class FileHandler extends Controller
             return response()->json(['error' => 'No files uploaded'], 400);
         }
 
+        // Reject a foreign module up front so nothing is processed or stored for it.
+        $module = null;
+        if ($request->filled('module_id')) {
+            $module = Module::where('id', $request->input('module_id'))
+                ->where('user_id', $user->id)
+                ->first();
+            if (!$module) {
+                return response()->json(['error' => 'Module not found'], 403);
+            }
+        }
+
         $results = [];
 
         foreach ($files as $index => $file) {
@@ -85,7 +109,7 @@ class FileHandler extends Controller
             try {
                 switch ($extension) {
                     case 'pdf':
-                        $existing = PDF::where('hash', $metadataHash)->first();
+                        $existing = PDF::where('hash', $metadataHash)->where('user_id', $user->id)->first();
                         if ($existing) {
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
@@ -110,7 +134,7 @@ class FileHandler extends Controller
                         }
                         break;
                     case 'pptx':
-                        $existing = PPTX::where('hash', $metadataHash)->first();
+                        $existing = PPTX::where('hash', $metadataHash)->where('user_id', $user->id)->first();
                         if ($existing) {
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
@@ -122,7 +146,7 @@ class FileHandler extends Controller
                         }
                         break;
                     case 'ppt':
-                        $existing = PPT::where('hash', $metadataHash)->first();
+                        $existing = PPT::where('hash', $metadataHash)->where('user_id', $user->id)->first();
                         if ($existing) {
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
@@ -134,7 +158,7 @@ class FileHandler extends Controller
                         }
                         break;
                     case 'doc':
-                        $existing = DOC::where('hash', $metadataHash)->first();
+                        $existing = DOC::where('hash', $metadataHash)->where('user_id', $user->id)->first();
                         if ($existing) {
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
@@ -146,7 +170,7 @@ class FileHandler extends Controller
                         }
                         break;
                     case 'docx':
-                        $existing = DOCX::where('hash', $metadataHash)->first();
+                        $existing = DOCX::where('hash', $metadataHash)->where('user_id', $user->id)->first();
                         if ($existing) {
                             $results[$index] += [
                                 'file' => $file->getClientOriginalName(),
@@ -288,7 +312,32 @@ class FileHandler extends Controller
             }
         }
 
+        if ($module) {
+            $this->attachResultsToModule($module, $results);
+        }
+
         return response()->json(['results' => $results]);
+    }
+
+    /**
+     * Link every processed or already-known file in the results to the module.
+     * Done after the loop because duplicate hits leave it early.
+     */
+    private function attachResultsToModule(Module $module, array $results): void
+    {
+        foreach ($results as $result) {
+            $fileType = $result['file_type'] ?? null;
+            $existing = $result['existing'] ?? null;
+            if (!$existing || !in_array($fileType, self::MODULE_FILE_TYPES, true)) {
+                continue;
+            }
+
+            ModuleFile::firstOrCreate([
+                'module_id' => $module->id,
+                'file_type' => $fileType,
+                'file_id' => $existing->id,
+            ]);
+        }
     }
 
 
@@ -367,7 +416,8 @@ class FileHandler extends Controller
 
         $validator = Validator::make($request->all(), [
             'file_id' => 'required|integer',
-            'file_type' => 'required|string',
+            // Whitelist: this value is instantiated, so it must never be an arbitrary class name.
+            'file_type' => ['required', 'string', \Illuminate\Validation\Rule::in(self::CHUNKABLE_FILE_MODELS)],
         ]);
 
         if ($validator->fails()) {
@@ -377,8 +427,8 @@ class FileHandler extends Controller
         $fileId = $request->input('file_id');
         $fileType = $request->input('file_type');
 
-        // Find the file model instance
-        $fileModel = app($fileType)::find($fileId);
+        // Scope to the caller's own files; a foreign id looks identical to a missing one.
+        $fileModel = $fileType::where('id', $fileId)->where('user_id', $user->id)->first();
         if (!$fileModel) {
             return response()->json(['message' => 'File not found'], 404);
         }
@@ -438,7 +488,8 @@ class FileHandler extends Controller
     public function moduleForFile(Request $request, $fileId)
     {
         $user = $request->user();
-        $fileType = $request->input('file_type', 'pdf');
+        // The reader sends the class basename ('PPTX'); the map below is lowercase.
+        $fileType = strtolower((string) $request->input('file_type', 'pdf'));
 
         // Map short file type to full class name
         $fileTypeMap = [
@@ -467,17 +518,16 @@ class FileHandler extends Controller
             return response()->json(['message' => 'File not found'], 404);
         }
 
-        $moduleFile = \App\Models\ModuleFile::where('file_type', $fileType)
+        // Rows hold the short name ('pdf'); older rows may hold the class name.
+        $shortType = strtolower(class_basename($fileType));
+        $moduleFile = ModuleFile::whereIn('file_type', [$shortType, $fileType])
             ->where('file_id', $fileId)
+            ->whereHas('module', fn ($q) => $q->where('user_id', $user->id))
             ->with('module')
             ->first();
 
-        if (!$moduleFile || !$moduleFile->module) {
-            return response()->json([
-                'module' => null,
-                'module_id' => null,
-                'module_name' => null,
-            ]);
+        if (!$moduleFile) {
+            return response()->json(['message' => 'File is not in a module'], 404);
         }
 
         return response()->json([

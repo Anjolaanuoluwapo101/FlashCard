@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\PDF;
 use App\Models\User;
+use Illuminate\Support\Facades\Storage;
 
 test('profile page is displayed', function () {
     $user = User::factory()->create();
@@ -81,4 +83,31 @@ test('correct password must be provided to delete account', function () {
         ->assertRedirect('/settings/profile');
 
     expect($user->fresh())->not->toBeNull();
+});
+
+test('deleting the account signs out the web session and removes stored files', function () {
+    Storage::fake();
+    $user = User::factory()->create();
+    Storage::put('texts/mine.txt', 'x');
+    PDF::factory()->create(['user_id' => $user->id, 'stored_text_file_path' => 'texts/mine.txt']);
+
+    $this->actingAs($user)
+        ->delete('/settings/profile', ['password' => 'password'])
+        ->assertRedirect('/');
+
+    $this->assertGuest('web');
+    Storage::assertMissing('texts/mine.txt');
+});
+
+test('account deletion is throttled', function () {
+    $user = User::factory()->create();
+
+    foreach (range(1, 5) as $_) {
+        $this->actingAs($user)->from('/settings/profile')
+            ->delete('/settings/profile', ['password' => 'wrong']);
+    }
+
+    $this->actingAs($user)
+        ->delete('/settings/profile', ['password' => 'wrong'])
+        ->assertStatus(429);
 });

@@ -4,14 +4,13 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Models\User;
-use Illuminate\Support\Facades\Hash;
 
 class AuthenticatedSessionController extends Controller
 {
@@ -29,40 +28,24 @@ class AuthenticatedSessionController extends Controller
     /**
      * Handle an incoming authentication request.
      */
-    public function store(LoginRequest $request)
+    public function store(LoginRequest $request): RedirectResponse|JsonResponse
     {
         $request->authenticate();
 
         $request->session()->regenerate();
 
-        $request->user()->tokens()->delete();
-        // return redirect()->intended(route('dashboard', absolute: false));
-         return response()->json([
-            'status' => 'success',
-            'message' => 'User logged in successfully',
-            'name' => $request->user()->name,
-            'token' => $request->user()->createToken('auth_token')->plainTextToken,
-        ]);
-    }
-
-
-    public function login(Request $request)
-    {
-        $user = User::where('email',  $request->email)->first();
-        if (! $user || ! Hash::check($request->password, $user->password)) {
+        // The SPA signs in over axios and needs JSON; plain form posts get the normal redirect.
+        // No API token is minted here: the web session is the credential, and revoking tokens
+        // on every login would sign the user out of their other devices.
+        if ($request->expectsJson()) {
             return response()->json([
-                'message' => ['Username or password incorrect'],
+                'status' => 'success',
+                'message' => 'User logged in successfully',
+                'name' => $request->user()->name,
             ]);
         }
 
-        $user->tokens()->delete();
-
-        return response()->json([
-            'status' => 'success',
-            'message' => 'User logged in successfully',
-            'name' => $user->name,
-            'token' => $user->createToken('auth_token')->plainTextToken,
-        ]);
+        return redirect()->intended(route('dashboard', absolute: false));
     }
 
     /**
@@ -76,16 +59,5 @@ class AuthenticatedSessionController extends Controller
         $request->session()->regenerateToken();
 
         return redirect('/');
-    }
-
-    public function logout(Request $request)
-    {
-        $request->user()->currentAccessToken()->delete();
-        return response()->json(
-            [
-                'status' => 'success',
-                'message' => 'User logged out successfully'
-            ]
-        );
     }
 }

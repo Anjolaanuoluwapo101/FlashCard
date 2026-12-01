@@ -87,17 +87,11 @@ class ReadBuddyModuleTest extends TestCase
     }
 
     /** @test */
-    public function read_buddy_returns_null_module_for_file_without_module()
+    public function read_buddy_returns_404_for_file_without_module()
     {
         $pdf = PDF::factory()->create(['user_id' => $this->user->id]);
 
-        $response = $this->getJson("/file/{$pdf->id}/module?file_type=pdf");
-
-        $response->assertStatus(200)
-            ->assertJson([
-                'module_id' => null,
-                'module_name' => null,
-            ]);
+        $this->getJson("/file/{$pdf->id}/module?file_type=pdf")->assertStatus(404);
     }
 
     /** @test */

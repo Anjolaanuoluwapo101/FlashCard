@@ -4,15 +4,20 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Models\Quiz;
 use App\Services\QuestionDraftService;
+use App\Services\QuizAccessService;
 
 class QuestionDraftController extends Controller
 {
     protected $draftService;
 
-    public function __construct(QuestionDraftService $draftService)
+    protected $quizAccess;
+
+    public function __construct(QuestionDraftService $draftService, QuizAccessService $quizAccess)
     {
         $this->draftService = $draftService;
+        $this->quizAccess = $quizAccess;
     }
 
     // POST /draft/save
@@ -25,6 +30,9 @@ class QuestionDraftController extends Controller
             'objectiveAnswers' => 'array',
             'theoryAnswers' => 'array',
         ]);
+        if ($denied = $this->quizAccess->deny($request, Quiz::findOrFail($validated['quiz_id']))) {
+            return $denied;
+        }
         $draft = $this->draftService->saveDraft(
             $validated['quiz_id'],
             $validated['objectiveAnswers'] ?? [],
@@ -47,6 +55,10 @@ class QuestionDraftController extends Controller
             'quiz_id' => 'required|integer|exists:quizzes,id',
         ]);
         
+        if ($denied = $this->quizAccess->deny($request, Quiz::findOrFail($request->quiz_id))) {
+            return $denied;
+        }
+
         // Load the draft for the user and file chunk question
         $draft = $this->draftService->loadDraft($request->quiz_id, $user->id);
         if ($draft) {

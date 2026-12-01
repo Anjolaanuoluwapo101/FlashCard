@@ -17,8 +17,33 @@ test('users can authenticate using the login screen', function () {
     ]);
 
     $this->assertAuthenticated();
-    $response->assertStatus(200)
-        ->assertJson(['status' => 'success']);
+    $response->assertRedirect(route('dashboard', absolute: false));
+});
+
+test('json login returns status without minting a token', function () {
+    $user = User::factory()->create();
+
+    $response = $this->postJson('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ]);
+
+    $this->assertAuthenticated();
+    $response->assertOk()
+        ->assertJson(['status' => 'success'])
+        ->assertJsonMissingPath('token');
+});
+
+test('logging in keeps the users other api tokens', function () {
+    $user = User::factory()->create();
+    $user->createToken('other-device');
+
+    $this->postJson('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertOk();
+
+    expect($user->tokens()->count())->toBe(1);
 });
 
 test('users can not authenticate with invalid password', function () {

@@ -4,11 +4,21 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ModuleRequest;
 use App\Models\Module;
+use App\Models\DOCX;
 use App\Models\ModuleFile;
+use App\Models\PDF;
+use App\Models\PPTX;
 use Illuminate\Http\Request;
 
 class ModuleController extends Controller
 {
+    // Maps the short file_type stored on ModuleFile to the table that holds the file.
+    private const FILE_MODELS = [
+        'pdf' => PDF::class,
+        'pptx' => PPTX::class,
+        'docx' => DOCX::class,
+    ];
+
     public function index(Request $request)
     {
         $modules = Module::where('user_id', $request->user()->id)
@@ -82,6 +92,14 @@ class ModuleController extends Controller
             'file_id' => 'required|integer',
             'file_type' => 'required|string|in:pdf,pptx,docx',
         ]);
+
+        $modelClass = self::FILE_MODELS[$request->file_type];
+        $ownsFile = $modelClass::where('id', $request->file_id)
+            ->where('user_id', $request->user()->id)
+            ->exists();
+        if (!$ownsFile) {
+            return response()->json(['message' => 'File not found'], 404);
+        }
 
         ModuleFile::updateOrCreate(
             [
