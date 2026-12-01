@@ -46,7 +46,10 @@ class StudyBuddyController extends Controller
         $quizId = $request->input('quiz_id');
 
         // Resume if session exists
-        $quiz = Quiz::where('id', $quizId)->first();
+        $quiz = Quiz::findOrFail($quizId);
+        if ($quiz->user_id !== $userId) {
+            abort(403, 'You do not have access to this quiz.');
+        }
         $session = StudyBuddySession::where('user_id', $userId)
             ->where('quiz_id', $quizId)
             ->first();
@@ -206,17 +209,6 @@ class StudyBuddyController extends Controller
             'chunks_count' => count($allChunkIds),
             'first_chunk_index' => 0,
             'chunk_progress' => $progress,
-        ]);
-    }
-
-    // Get chunking progress for a quiz (for frontend reloads)
-
-    public function chunkProgress(Request $request, $quizId)
-    {
-        $quiz = Quiz::findOrFail($quizId);
-        return response()->json([
-            'quiz_id' => $quiz->id,
-            'chunk_progress' => $quiz->chunk_progress ?? [],
         ]);
     }
 

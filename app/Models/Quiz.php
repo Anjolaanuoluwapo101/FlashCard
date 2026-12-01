@@ -27,8 +27,12 @@ class Quiz extends Model
         'allow_retake',
     ];
 
+    // The stored hash must never be serialized to clients.
+    protected $hidden = ['passcode'];
+
     protected $casts = [
         'chunk_ids' => 'array',
+        'chunk_progress' => 'array',
         'start_time' => 'datetime',
         'end_time' => 'datetime',
         'allow_retake' => 'boolean',

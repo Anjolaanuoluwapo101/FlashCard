@@ -75,7 +75,8 @@ class QuizWorkflowTest extends TestCase
         ]);
 
         $response->assertStatus(200)
-            ->assertJsonStructure(['quiz' => ['id', 'link_id', 'passcode', 'chunk_ids']]);
+            ->assertJsonStructure(['quiz' => ['id', 'link_id', 'chunk_ids']])
+            ->assertJsonMissingPath('quiz.passcode');
     }
 
     public function testGetQuizQuestions()

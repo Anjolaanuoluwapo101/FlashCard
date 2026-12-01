@@ -15,6 +15,9 @@ class ObjectiveQuestion extends Model
         'options',
     ];
 
+    // Correct answers are graded server-side and must never reach the client.
+    protected $hidden = ['answer'];
+
     protected $casts = [
         'options' => 'array',
     ];

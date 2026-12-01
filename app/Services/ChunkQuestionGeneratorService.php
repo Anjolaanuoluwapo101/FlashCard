@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Services\TextFileChunkReader;
 use App\Interfaces\AIServiceInterface;
+use App\Interfaces\ChunkSummarizerInterface;
 use App\Models\FileChunkQuestion;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
@@ -15,10 +16,13 @@ class ChunkQuestionGeneratorService
     protected TextFileChunkReader $chunkReader;
     protected AIServiceInterface $aiService;
 
-    public function __construct(TextFileChunkReader $chunkReader, AIServiceInterface $aiService)
+    protected ChunkSummarizerInterface $summarizer;
+
+    public function __construct(TextFileChunkReader $chunkReader, AIServiceInterface $aiService, ChunkSummarizerInterface $summarizer)
     {
         $this->chunkReader = $chunkReader;
         $this->aiService = $aiService;
+        $this->summarizer = $summarizer;
     }
 
     // Finds or creates a chunk record and generates questions if needed from model and updates the position of the model.
@@ -74,30 +78,7 @@ class ChunkQuestionGeneratorService
             return $existing;
         }
 
-        // Generate detail-rich summary using Transformers
-        $summary = null;
-        try {
-            \Codewithkyrian\Transformers\Transformers::setup()
-                ->setCacheDir(storage_path('app/models/transformers'));
-                
-            $summarizer = \Codewithkyrian\Transformers\Pipelines\pipeline('summarization', 'Xenova/distilbart-cnn-6-6');
-
-            $result = $summarizer($chunk, [
-                'max_new_tokens' => 150,
-                'min_new_tokens' => 50,
-                'do_sample' => false,
-                'repetition_penalty' => 1.2,
-            ]);
-
-            if (isset($result[0]['summary_text'])) {
-                $summary = $result[0]['summary_text'];
-            } else {
-                $summary = substr($chunk, 0, 200) . '...';
-            }
-        } catch (\Throwable $e) {
-            Log::error("Error generating summary for chunk: " . $e->getMessage());
-            $summary = substr($chunk, 0, 200) . '...';
-        }
+        $summary = $this->summarizer->summarize($chunk);
 
         return FileChunkQuestion::create([
             'user_id' => request()->user()->id,

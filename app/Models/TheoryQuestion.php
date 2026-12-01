@@ -14,6 +14,9 @@ class TheoryQuestion extends Model
         'answer',
     ];
 
+    // Correct answers are graded server-side and must never reach the client.
+    protected $hidden = ['answer'];
+
     public function fileChunkQuestion()
     {
         return $this->belongsTo(FileChunkQuestion::class, 'file_chunk_question_id', 'id');
