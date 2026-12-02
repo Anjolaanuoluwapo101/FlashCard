@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- Shared base: PHP 8.3 with every extension composer.lock and the app need ---
-FROM php:8.3-fpm-alpine AS base
+FROM php:8.3-fpm-alpine3.22 AS base
 ADD https://github.com/mlocati/docker-php-extension-installer/releases/download/2.7.12/install-php-extensions /usr/local/bin/
 # build-base: the extension installer expects gcc, which this Alpine release no longer pulls in by itself
 RUN chmod +x /usr/local/bin/install-php-extensions     && apk add --no-cache --virtual .ext-build-deps build-base autoconf     && install-php-extensions pdo_pgsql gd zip intl bcmath opcache pcntl ffi     && apk del .ext-build-deps     && apk add --no-cache nginx supervisor gettext unzip git     && php -v
