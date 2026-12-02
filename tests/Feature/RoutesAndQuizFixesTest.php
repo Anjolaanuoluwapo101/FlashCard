@@ -60,6 +60,39 @@ class RoutesAndQuizFixesTest extends TestCase
         $this->get('/quiz/generate/questions/' . $quiz->link_id)->assertStatus(405);
     }
 
+    public function test_generate_questions_returns_immediately_and_records_progress(): void
+    {
+        $quiz = $this->makeQuiz();
+
+        $this->postJson(route('quiz.generateAllQuestionsForQuiz', ['linkId' => $quiz->link_id]))
+            ->assertStatus(202)
+            ->assertJsonPath('total', 1);
+
+        // The sync queue runs the job after the response, so progress is final by now.
+        $progress = $this->getJson(route('quiz.generationProgress', ['linkId' => $quiz->link_id]))
+            ->assertOk()->json('progress');
+        $this->assertSame(1, $progress['processed']);
+        $this->assertSame(1, $progress['total']);
+    }
+
+    public function test_generate_questions_is_owner_only(): void
+    {
+        $quiz = $this->makeQuiz(['user_id' => User::factory()->create()->id]);
+
+        $this->postJson(route('quiz.generateAllQuestionsForQuiz', ['linkId' => $quiz->link_id]))->assertForbidden();
+    }
+
+    public function test_failed_generation_job_marks_every_section_as_failed(): void
+    {
+        $quiz = $this->makeQuiz();
+
+        (new \App\Jobs\GenerateQuizQuestionsJob($quiz))->failed(new \RuntimeException('boom'));
+
+        $progress = json_decode($quiz->fresh()->generation_progress, true);
+        $this->assertSame(1, $progress['processed']);
+        $this->assertSame(1, $progress['failed']);
+    }
+
     public function test_attempt_page_is_not_served_while_generation_is_unfinished(): void
     {
         $quiz = $this->makeQuiz(['generation_progress' => json_encode(['processed' => 1, 'total' => 3])]);

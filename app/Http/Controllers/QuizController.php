@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\Log;
 use App\Models\ObjectiveQuestion;
 use App\Models\TheoryQuestion;
@@ -25,8 +24,6 @@ class QuizController extends Controller
 {
     private const DEFAULT_PER_PAGE = 5;
     private const MAX_PER_PAGE = 50;
-    private const PROGRESS_SKIP_PAUSE_MICROS = 100000;
-    private const PROGRESS_STEP_PAUSE_MICROS = 300000;
 
     // Matches the grace already allowed for time-limited submissions.
     private const SUBMIT_GRACE_SECONDS = 30;
@@ -305,9 +302,8 @@ class QuizController extends Controller
         return response()->json(['quizzes' => $quizzes]);
     }
 
-    //Generate all questions for a quiz
-    //Ideally this should be pushed to a queue for better performance
-    //This method is used to generate questions for all chunks in a quiz, useful for pre-generating questions before quiz attempts
+    // Starts question generation for every chunk in a quiz. The work runs after the response
+    // (on the queue when a worker exists); the client polls quiz.generationProgress for status.
     public function generateAllQuestionsForQuiz(Request $request, $linkId)
     {
         $user = $request->user();
@@ -324,83 +320,19 @@ class QuizController extends Controller
             return response()->json(['message' => 'No chunks in quiz'], 404);
         }
 
-        return new StreamedResponse(function () use ($quiz, $chunkIds) {
-            // Generation can outlast PHP's execution limit on non-CLI servers.
-            set_time_limit(0);
-            while (ob_get_level() > 0) {
-                ob_end_flush();
-            }
-            ob_implicit_flush(1);
-
-            $total = count($chunkIds);
-            $processed = 0;
-            $failed = 0;
-            $updates = [];
-            $report = function (int $chunkId, string $status, int $pauseMicros) use ($quiz, $total, &$processed, &$failed, &$updates): void {
-                $update = [
-                    'processed' => $processed,
-                    'total' => $total,
-                    'failed' => $failed,
-                    'chunk_id_just_processed' => $chunkId,
-                    'status' => $status,
-                    'timestamp' => time(),
-                ];
-                $quiz->generation_progress = json_encode($update);
-                $quiz->save();
-                $updates[] = $update;
-                echo json_encode(['progress' => $updates]) . "
-";
-                echo str_repeat(' ', 4096);
-                flush();
-                usleep($pauseMicros);
-            };
-
-            foreach ($chunkIds as $index => $chunkId) {
-                $chunk = FileChunkQuestion::find($chunkId);
-                $format = $quiz->question_format === 'mixed'
-                    ? (($index % 2 === 0) ? 'objective' : 'theory')
-                    : strtolower($quiz->question_format);
-
-                if (!$chunk) {
-                    Log::error("Chunk ID $chunkId is missing for quiz $quiz->id");
-                    $processed++;
-                    $failed++;
-                    $report($chunkId, 'error', self::PROGRESS_STEP_PAUSE_MICROS);
-                    continue;
-                }
-
-                $questionModel = $format === 'theory' ? TheoryQuestion::class : ObjectiveQuestion::class;
-                if ($questionModel::where('file_chunk_question_id', $chunkId)->exists()) {
-                    $processed++;
-                    $report($chunkId, 'skipped (already exists)', self::PROGRESS_SKIP_PAUSE_MICROS);
-                    continue;
-                }
-
-                $response = app(ChunkQuestionGeneratorService::class)
-                    ->generateQuestionsForChunkRecord($chunk, $format, true);
-                $processed++;
-                if (!$response) {
-                    Log::error("Error generating questions for chunk ID $chunkId in quiz $quiz->id");
-                    $failed++;
-                    $report($chunkId, 'error', self::PROGRESS_STEP_PAUSE_MICROS);
-                    continue;
-                }
-                $report($chunkId, 'done', self::PROGRESS_STEP_PAUSE_MICROS);
-            }
-
-            if ($failed === 0) {
-                $message = 'All questions generated successfully';
-            } elseif ($failed < $total) {
-                $message = 'Questions were generated for ' . ($total - $failed) . " of $total sections; $failed failed.";
-            } else {
-                $message = 'No questions could be generated. Try again in a moment.';
-            }
-            echo json_encode(['message' => $message, 'failed' => $failed, 'total' => $total, 'progress' => $updates]);
-        }, 200, [
-            'Content-Type' => 'application/json',
-            'Cache-Control' => 'no-cache',
-            'X-Accel-Buffering' => 'no',
+        // Reset so a finished earlier run is not mistaken for this one.
+        $quiz->generation_progress = json_encode([
+            'processed' => 0,
+            'total' => count($chunkIds),
+            'failed' => 0,
+            'status' => 'queued',
+            'timestamp' => time(),
         ]);
+        $quiz->save();
+
+        \App\Jobs\GenerateQuizQuestionsJob::dispatch($quiz)->afterResponse();
+
+        return response()->json(['message' => 'Question generation started', 'total' => count($chunkIds)], 202);
     }
 
     /**

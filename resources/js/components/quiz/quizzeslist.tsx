@@ -21,10 +21,12 @@ interface quiz {
   has_draft: boolean;
 }
 
+const GENERATION_POLL_MS = 2000;
+
 interface ProgressUpdate {
   processed: number;
   total: number;
-  chunk_id_just_processed: number;
+  failed: number;
   status: string;
 }
 
@@ -32,7 +34,7 @@ export default function QuizzesList() {
   const [quizzes, setQuizzes] = useState<quiz[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [progressMap, setProgressMap] = useState<{ [key: string]: ProgressUpdate[] }>({});
+  const [progressMap, setProgressMap] = useState<{ [key: string]: ProgressUpdate | null }>({});
   const [doneMap, setDoneMap] = useState<{ [key: string]: boolean }>({});
   const [errorMap, setErrorMap] = useState<{ [key: string]: string | null }>({});
   const [generatingQuizLinkId, setGeneratingQuizLinkId] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export default function QuizzesList() {
   const handleGenerate = (quiz: quiz) => {
     if (!confirm('Are you sure you want to generate questions for this quiz?')) return;
     setGeneratingQuizLinkId(quiz.link_id);
-    setProgressMap((prev) => ({ ...prev, [quiz.link_id]: [] }));
+    setProgressMap((prev) => ({ ...prev, [quiz.link_id]: null }));
     setDoneMap((prev) => ({ ...prev, [quiz.link_id]: false }));
     setErrorMap((prev) => ({ ...prev, [quiz.link_id]: null }));
 
@@ -77,52 +79,40 @@ export default function QuizzesList() {
       try {
         const response = await fetch(`/quiz/generate/questions/${quiz.link_id}`, {
           method: 'POST',
-          headers: {
-            'Accept': 'application/json',
-            ...csrfHeaders(),
-          },
+          headers: { 'Accept': 'application/json', ...csrfHeaders() },
           credentials: 'include',
         });
-        if (!response.body) {
-          setErrorMap((prev) => ({ ...prev, [quiz.link_id]: 'No response body' }));
-          setGeneratingQuizLinkId(null);
-          return;
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.message || 'Could not start generation.');
         }
 
-        const reader = response.body.getReader();
-        let buffer = '';
+        // Generation runs after the response (or on a worker), so poll until every section is processed.
         while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += new TextDecoder().decode(value);
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            try {
-              const json = JSON.parse(line);
-              if (json.progress) {
-                setProgressMap((prev) => ({ ...prev, [quiz.link_id]: json.progress }));
-                const last = json.progress[json.progress.length - 1];
-                if (last && last.processed === last.total) {
-                  setDoneMap((prev) => ({ ...prev, [quiz.link_id]: true }));
-                  setGeneratingQuizLinkId(null);
-                }
-              }
-              if (json.message) {
-                setDoneMap((prev) => ({ ...prev, [quiz.link_id]: true }));
-                setGeneratingQuizLinkId(null);
-              }
-            } catch (parseError) {
-              // A partial or non-JSON line in the stream is expected; skip it.
-              console.debug('Skipped unparsable stream line', parseError);
+          await new Promise((resolve) => setTimeout(resolve, GENERATION_POLL_MS));
+          const poll = await fetch(`/quiz/generate/progress/${quiz.link_id}`, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'include',
+          });
+          if (!poll.ok) throw new Error('Lost track of generation progress.');
+          const { progress } = (await poll.json()) as { progress: ProgressUpdate | null };
+          if (!progress) continue;
+          setProgressMap((prev) => ({ ...prev, [quiz.link_id]: progress }));
+          if (progress.processed >= progress.total) {
+            if (progress.failed > 0) {
+              const msg = progress.failed >= progress.total
+                ? 'No questions could be generated. Try again in a moment.'
+                : `${progress.failed} of ${progress.total} sections failed. Generate again to retry them.`;
+              setErrorMap((prev) => ({ ...prev, [quiz.link_id]: msg }));
             }
+            setDoneMap((prev) => ({ ...prev, [quiz.link_id]: true }));
+            break;
           }
         }
       } catch (err) {
         const reason = err instanceof Error ? err.message : 'Unknown error';
         setErrorMap((prev) => ({ ...prev, [quiz.link_id]: 'Error: ' + reason }));
+      } finally {
         setGeneratingQuizLinkId(null);
       }
     })();
@@ -184,7 +174,7 @@ export default function QuizzesList() {
       <ul className="divide-y border-y">
         {quizzes.map((quiz) => {
           const inactive = quiz.availability_status !== 'active' && !quiz.is_attempted;
-          const progress = progressMap[quiz.link_id] ?? [];
+          const progress = progressMap[quiz.link_id] ?? null;
           const generating = generatingQuizLinkId === quiz.link_id;
           return (
             <li key={quiz.id} className="space-y-3 py-4">
@@ -236,18 +226,18 @@ export default function QuizzesList() {
                 </div>
               </div>
 
-              {progress.length > 0 && (
+              {progress && (
                 <div className="space-y-1" role="status">
                   <p className="text-sm text-muted-foreground tabular-nums">
-                    {doneMap[quiz.link_id] ? 'Questions ready' : `Generating questions: ${progress.length} of ${progress[0].total}`}
+                    {doneMap[quiz.link_id] ? 'Questions ready' : `Generating questions: ${progress.processed} of ${progress.total}`}
                   </p>
-                  <div className="h-1.5 w-full rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={progress[0].total} aria-valuenow={progress.length}>
-                    <div className="h-1.5 rounded-full bg-primary transition-[width] duration-300" style={{ width: `${(progress.length / progress[0].total) * 100}%` }} />
+                  <div className="h-1.5 w-full rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.processed}>
+                    <div className="h-1.5 rounded-full bg-primary transition-[width] duration-300" style={{ width: `${progress.total ? (progress.processed / progress.total) * 100 : 0}%` }} />
                   </div>
                   {errorMap[quiz.link_id] && <p className="text-sm font-medium text-destructive">{errorMap[quiz.link_id]}</p>}
                 </div>
               )}
-              {progress.length === 0 && errorMap[quiz.link_id] && (
+              {!progress && errorMap[quiz.link_id] && (
                 <p className="text-sm font-medium text-destructive" role="alert">{errorMap[quiz.link_id]}</p>
               )}
             </li>
