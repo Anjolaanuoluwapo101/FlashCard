@@ -8,3 +8,7 @@
 
 CHANGELOG.md export-ignore
 README.md export-ignore
+*.sh text eol=lf
+Dockerfile text eol=lf
+docker/* text eol=lf
+render.yaml text eol=lf

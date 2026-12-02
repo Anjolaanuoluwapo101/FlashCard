@@ -1,0 +1,80 @@
+# Secrets use sync: false, so Render prompts for them instead of reading them from git.
+services:
+  - type: web
+    name: flashcard
+    runtime: docker
+    plan: free
+    # Switch to main once fix/bug-report is merged.
+    branch: fix/bug-report
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /up
+    envVars:
+      - key: APP_NAME
+        value: FlashCard
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: warning
+      - key: INERTIA_SSR_ENABLED
+        value: "false"
+
+      # Neon: pooled URL for the app, direct URL for migrations.
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_URL
+        sync: false
+      - key: DB_MIGRATE_URL
+        sync: false
+
+      - key: SESSION_DRIVER
+        value: database
+      - key: CACHE_STORE
+        value: database
+      # sync runs jobs after the response in the web process; switch to database
+      # and set RUN_QUEUE_WORKER=true to use the in-container worker instead.
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: RUN_QUEUE_WORKER
+        value: "false"
+      - key: DB_QUEUE_RETRY_AFTER
+        value: "2000"
+
+      - key: FILESYSTEM_DISK
+        value: s3
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_DEFAULT_REGION
+        sync: false
+      - key: AWS_BUCKET
+        sync: false
+      - key: AWS_ENDPOINT
+        sync: false
+      - key: AWS_USE_PATH_STYLE_ENDPOINT
+        sync: false
+      - key: AWS_ROOT
+        sync: false
+      - key: AWS_PUBLIC
+        sync: false
+
+      - key: AI_PROVIDER
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        sync: false
+      - key: FILE_CONVERSION_BASE_URL
+        sync: false

@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+
+# --- PHP dependencies (production only) ---
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
+COPY . .
+RUN composer dump-autoload --no-dev --optimize --no-scripts
+
+# --- Frontend build; vite aliases ziggy-js to vendor/, so it needs the PHP deps ---
+FROM node:22-alpine AS assets
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY --from=vendor /app /app
+RUN npm run build
+
+# --- Runtime: nginx + php-fpm under supervisord ---
+FROM php:8.3-fpm-alpine AS runtime
+ADD https://github.com/mlocati/docker-php-extension-installer/releases/download/2.7.12/install-php-extensions /usr/local/bin/
+RUN chmod +x /usr/local/bin/install-php-extensions \
+    && install-php-extensions pdo_pgsql gd zip intl bcmath opcache pcntl \
+    && apk add --no-cache nginx supervisor gettext
+
+WORKDIR /var/www/html
+COPY --from=vendor /app /var/www/html
+COPY --from=assets /app/public/build /var/www/html/public/build
+
+COPY docker/nginx.conf.template /etc/nginx/nginx.conf.template
+COPY docker/supervisord.conf /etc/supervisord.conf
+COPY docker/php.ini /usr/local/etc/php/conf.d/zz-app.ini
+COPY docker/php-fpm.conf /usr/local/etc/php-fpm.d/zz-app.conf
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+
+RUN chmod +x /usr/local/bin/entrypoint.sh \
+    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+# Render injects PORT at runtime; the entrypoint wires it into nginx.
+ENV PORT=10000
+EXPOSE 10000
+ENTRYPOINT ["entrypoint.sh"]
