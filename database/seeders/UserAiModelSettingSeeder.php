@@ -18,7 +18,7 @@ class UserAiModelSettingSeeder extends Seeder
                 ['user_id' => $user->id],
                 [
                     'ai_model_id' => $gemini->id,
-                    'params' => ['api_key' => 'your-gemini-api-key-here'],
+                    'params' => [], 'api_key' => 'your-gemini-api-key-here', 'is_active' => true,
                 ]
             );
         }

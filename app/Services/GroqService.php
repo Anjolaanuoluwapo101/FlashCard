@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\AiProviderException;
 use App\Interfaces\AIServiceInterface;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -16,14 +17,14 @@ class GroqService implements AIServiceInterface
     {
         $this->apiKey = $apiKey ?? config('ai.providers.groq.api_key');
         $this->baseUrl = rtrim(config('ai.providers.groq.base_url', 'https://api.groq.com/openai/v1'), '/');
-        $this->model = config('ai.providers.groq.model', 'llama-3.1-8b-instant');
+        $this->model = config('ai.providers.groq.model', 'openai/gpt-oss-20b');
 
         if (empty($this->apiKey)) {
             throw new \RuntimeException('Groq API key is not configured');
         }
     }
 
-    public function prompt(string $prompt): string
+    public function prompt(string $prompt, array $options = []): string
     {
         try {
             $response = Http::withHeaders([
@@ -34,7 +35,7 @@ class GroqService implements AIServiceInterface
                 'messages' => [
                     ['role' => 'user', 'content' => $prompt],
                 ],
-                'temperature' => 0.7,
+                'temperature' => $options['temperature'] ?? 0.7,
             ]);
 
             if (!$response->successful()) {
@@ -42,7 +43,7 @@ class GroqService implements AIServiceInterface
                     'status' => $response->status(),
                     'body' => $response->body(),
                 ]);
-                throw new \RuntimeException('Groq API request failed: ' . $response->body());
+                throw new AiProviderException('Groq', $response->status());
             }
 
             $data = $response->json();
@@ -55,45 +56,17 @@ class GroqService implements AIServiceInterface
 
     protected function parseTheoryQuestionsMessage(string $message): array
     {
-        $json = json_decode($message, true);
-        if ($json !== null) {
-            return $json;
-        }
-
-        $pattern = '/\}\s*\{/';
-        $fixed = preg_replace($pattern, '},{', trim($message));
-        $fixed = "[{$fixed}]";
-        $json = json_decode($fixed, true);
-
-        if ($json !== null) {
-            return $json;
-        }
-
-        return [];
+        return QuestionResponseParser::theory($message);
     }
 
     protected function parseObjectiveQuestionsMessage(string $message): array
     {
-        $json = json_decode($message, true);
-        if ($json !== null) {
-            return $json;
-        }
-
-        $pattern = '/\}\s*\{/';
-        $fixed = preg_replace($pattern, '},{', trim($message));
-        $fixed = "[{$fixed}]";
-        $json = json_decode($fixed, true);
-
-        if ($json !== null) {
-            return $json;
-        }
-
-        return [];
+        return QuestionResponseParser::objective($message);
     }
 
     public function generateTheoryQuestionsFromText(string $text): array
     {
-        $theoryFormat = "Generate questions from the following text: {$text} and provide them in JSON format with the following structure: {{\"question\": \"Your question here\", \"answer\": \"The answer to the question here\"}, {\"question\": \"Your question here\", \"answer\": \"The answer to the question here\"}}. Make sure to provide AS MANY QUESTIONS WITH THEIR SPECIFIC ANSWERS AS POSSIBLE. If the text is too short, generate questions based on the main ideas or concepts. No extra text should be included in the response, just the JSON structure.";
+        $theoryFormat = "Generate questions from the following text: {$text} and provide them in JSON format with the following structure: [{\"question\": \"Your question here\", \"answer\": \"The answer to the question here\"}, {\"question\": \"Your question here\", \"answer\": \"The answer to the question here\"}]. Make sure to provide AS MANY QUESTIONS WITH THEIR SPECIFIC ANSWERS AS POSSIBLE. If the text is too short, generate questions based on the main ideas or concepts. Return a JSON array of such objects. For multiple choice, \"answer\" must be copied exactly from one of the options. No extra text and no code fences, just the JSON array.";
 
         $response = $this->prompt($theoryFormat);
         $parsed = $this->parseTheoryQuestionsMessage($response);
@@ -103,7 +76,7 @@ class GroqService implements AIServiceInterface
 
     public function generateObjectiveQuestionsFromText(string $text): array
     {
-        $objectiveFormat = "Generate questions from the following text: {$text}, provide answer to each question along with three other options, one of which is the correct answer. Provide the questions and answers in JSON format with the following structure: {\"question\": \"Your question here\", \"answer\": \"The answer to the question here\", \"options\": [\"Option 1\", \"Option 2\", \"Option 3\", \"Option 4\"]}. Make sure to provide AS MANY QUESTIONS WITH THEIR SPECIFIC ANSWERS AS POSSIBLE. If the text is too short, generate questions based on the main ideas or concepts. No extra text should be included in the response, just the JSON structure.";
+        $objectiveFormat = "Generate questions from the following text: {$text}, provide answer to each question along with three other options, one of which is the correct answer. Provide the questions and answers in JSON format with the following structure: {\"question\": \"Your question here\", \"answer\": \"The answer to the question here\", \"options\": [\"Option 1\", \"Option 2\", \"Option 3\", \"Option 4\"]}. Make sure to provide AS MANY QUESTIONS WITH THEIR SPECIFIC ANSWERS AS POSSIBLE. If the text is too short, generate questions based on the main ideas or concepts. Return a JSON array of such objects. For multiple choice, \"answer\" must be copied exactly from one of the options. No extra text and no code fences, just the JSON array.";
 
         $response = $this->prompt($objectiveFormat);
         $parsed = $this->parseObjectiveQuestionsMessage($response);

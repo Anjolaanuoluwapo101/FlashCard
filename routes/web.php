@@ -10,6 +10,7 @@ use App\Http\Controllers\StudyBuddyController;
 use App\Http\Controllers\ReadBuddyController;
 use App\Models\Quiz;
 use App\Http\Controllers\UserAiModelSettingController;
+use App\Http\Controllers\GeminiProxyController;
 use App\Http\Controllers\AttemptController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ModuleController;
@@ -18,13 +19,15 @@ use App\Http\Controllers\MasteryController;
 
 
 Route::get('/', function () {
-    // return Inertia::render('welcome');
-    // route to login 
-    return redirect()->route('login');
+    return Inertia::render('welcome');
 })->name('home');
 
 
 Route::middleware(['auth:sanctum', 'verified'])->group(function () {
+    // Server-side Gemini proxy for Read Buddy, so the user's key never reaches the browser
+    Route::post('/ai/gemini/generate', [GeminiProxyController::class, 'generate'])->middleware('throttle:ai')->name('ai.gemini.generate');
+    Route::post('/ai/gemini/cache', [GeminiProxyController::class, 'createCache'])->middleware('throttle:ai')->name('ai.gemini.cache');
+
     // File upload and processing routes
     Route::prefix('file')->group(function () {
         Route::get('/upload', function () {
@@ -34,6 +37,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::post('/generate-chunks', [FileHandler::class, 'generateChunks'])->middleware('throttle:ai')->name('file.generateChunks');
         Route::get('/list', [FileHandler::class, 'listUserFiles'])->name('file.list');
         Route::get('/{fileId}/signed-url', [FileHandler::class, 'signedUrl'])->name('file.signedUrl');
+        Route::get('/{fileId}/pdf', [FileHandler::class, 'streamPdf'])->name('file.pdf');
         Route::get('/{fileId}/module', [FileHandler::class, 'moduleForFile'])->name('file.module');
 
         // File list and chunk generation UI
@@ -55,21 +59,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
 
     // Quiz related routes
     Route::prefix('quiz')->group(function () {
-        Route::get('/attempt/{linkId}', function () {
-            //Check if all questions are generated for the quiz using the generation_progress field
-            $quiz = Quiz::where('link_id', request()->route('linkId'))->firstOrFail();
-            if ($quiz->generation_progress) {
-                //parse the JSON to check if all questions are generated
-                $progress = json_decode($quiz->generation_progress, true);
-                //compare the count of generated questions with the total chunk count
-                if ($progress['processed']  == $progress['total']) {
-                    //All questions are generated, proceed to quiz attempt
-                    return Inertia::render('QuizAttempt', ['linkId' => request()->route('linkId')]);
-                }
-            }
-
-            abort(409, 'Quiz questions are not ready yet.');
-        })->name('quiz.index');
+        Route::get('/attempt/{linkId}', [QuizController::class, 'attemptPage'])->name('quiz.index');
         //Get all Quizzes created by the user
         Route::get('/list', [QuizController::class, 'getUserQuizzes'])->name('quiz.getAll');
         //Create the quiz
@@ -102,6 +92,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
         Route::post('/start-session', [StudyBuddyController::class, 'startSession'])->name('studybuddy.startSession');
         // Get the next question for the current session
         Route::get('/next-question/{sessionId}/{step}/{filter?}', [StudyBuddyController::class, 'nextQuestion'])->name('studybuddy.nextQuestion');
+        Route::post('/generate-missing/{sessionId}', [StudyBuddyController::class, 'generateMissing'])->middleware('throttle:6,1')->name('studybuddy.generateMissing');
         // Toggle mode (objective/theory/mixed) for the session
         Route::post('/toggle-mode/{sessionId}', [StudyBuddyController::class, 'toggleMode'])->name('studybuddy.toggleMode');
         // Jump to a specific section
@@ -134,6 +125,7 @@ Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     // AI Model Settings
     Route::prefix('settings')->group(function () {
         Route::post('/ai-model', [UserAiModelSettingController::class, 'update'])->name('settings.ai-model.update');
+        Route::delete('/ai-model/{aiModel}', [UserAiModelSettingController::class, 'destroy'])->name('settings.ai-model.destroy');
     });
 
     // Mastery progress (trend + weak-area heatmap)
@@ -157,7 +149,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
 
 Route::get('/user', function (Request $request) {
-    return $request->user();
+    // Only what a client needs, not the whole model.
+    return $request->user()->only(['id', 'name', 'email']);
 })->middleware('auth:sanctum');
 
 

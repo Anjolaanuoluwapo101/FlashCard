@@ -3,22 +3,11 @@ import { Head } from '@inertiajs/react';
 import AppLayout from '@/layouts/app-layout';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import QuizCreation from '@/components/quiz/quizcreation';
 import QuizzesList from '@/components/quiz/quizzeslist';
-import { FileText, Layers, CheckCircle2, List, Loader2, Folder, Copy, Share2 } from 'lucide-react';
+import { FileText, Layers, Loader2 } from 'lucide-react';
 import FileStatusDisplay from '@/components/common/FileStatusDisplay';
-import { Badge } from '@/components/ui/badge';
 import { csrfHeaders } from '@/lib/csrf';
-
-interface File {
-  id: number;
-  file_type: string;
-  hash: string;
-  original_name: string;
-  fileChunkQuestions: Chunk[];
-  position?: number;
-}
 
 interface ParsedFile {
   id: number;
@@ -40,6 +29,9 @@ interface Chunk {
   file_type: string;
 }
 
+// Beyond this many rows the capped list scrolls, so say so.
+const SCROLL_HINT_THRESHOLD = 6;
+
 export default function FileListAndChunkGeneration() {
   const [files, setFiles] = useState<ParsedFile[]>([]);
   const [isFetchingFiles, setIsFetchingFiles] = useState(true);
@@ -49,18 +41,11 @@ export default function FileListAndChunkGeneration() {
   const [loadingChunks, setLoadingChunks] = useState(false);
   const [message, setMessage] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const [urlParams, setUrlParams] = useState<{ module_id?: string; file_ids?: string }>({});
-
-  useEffect(() => {
-    // Parse URL query params
-    const params = new URLSearchParams(window.location.search);
-    const module_id = params.get('module_id');
-    const file_ids = params.get('file_ids');
-    setUrlParams({ module_id: module_id || undefined, file_ids: file_ids || undefined });
-  }, []);
 
   useEffect(() => {
     setIsFetchingFiles(true);
+    // Read straight from the URL: state set in an earlier effect is still empty here.
+    const fileIdsParam = new URLSearchParams(window.location.search).get('file_ids');
     fetch('/file/list', {
       headers: { 'Accept': 'application/json' },
       credentials: 'include',
@@ -68,7 +53,7 @@ export default function FileListAndChunkGeneration() {
       .then(res => res.json())
       .then(data => {
         const allFiles: ParsedFile[] = [];
-        const addFiles = (arr: any[], type: string) => {
+        const addFiles = (arr: Array<Partial<ParsedFile> & { id: number; file_chunk_questions?: Chunk[] }>, type: string) => {
           arr.forEach(f => allFiles.push({
             ...f,
             file_type: `App\\Models\\${type}`,
@@ -86,8 +71,8 @@ export default function FileListAndChunkGeneration() {
         setIsFetchingFiles(false);
 
         // Auto-select files from URL params
-        if (urlParams.file_ids) {
-          const ids = urlParams.file_ids.split(',').map(Number);
+        if (fileIdsParam) {
+          const ids = fileIdsParam.split(',').map(Number);
           const filesToSelect = allFiles.filter(f => ids.includes(f.id));
           setSelectedFiles(new Set(filesToSelect.map(f => f.id)));
 
@@ -100,7 +85,7 @@ export default function FileListAndChunkGeneration() {
           const filesWithoutChunks = filesToSelect.filter(f => (f.fileChunkQuestions?.length || 0) === 0);
           if (filesWithoutChunks.length > 0) {
             setTimeout(() => {
-              filesWithoutChunks.forEach(f => generateChunksForFile(f));
+              filesWithoutChunks.forEach(f => generateChunksForFile(f, true));
             }, 500);
           }
         }
@@ -208,6 +193,25 @@ export default function FileListAndChunkGeneration() {
 
   const isChunkSelected = (chunkId: number) => selectedChunks.includes(chunkId);
 
+  const allChunksSelected = chunks.length > 0 && selectedChunks.length === chunks.length;
+
+  // Group by owning document, looked up from the file list: chunk payloads
+  // don't reliably carry their file's name or id.
+  const chunkGroups = files
+    .map(file => {
+      const own = new Set((file.fileChunkQuestions || []).map(c => c.id));
+      return {
+        key: `${file.file_type}-${file.id}`,
+        name: file.original_name || 'Unnamed file',
+        chunks: chunks.filter(c => own.has(c.id)),
+      };
+    })
+    .filter(group => group.chunks.length > 0);
+
+  const toggleGroup = (ids: number[], allPicked: boolean) => {
+    setSelectedChunks(prev => (allPicked ? prev.filter(id => !ids.includes(id)) : [...new Set([...prev, ...ids])]));
+  };
+
   const handleFileToggle = (file: ParsedFile) => {
     toggleFileSelection(file.id);
 
@@ -230,7 +234,7 @@ export default function FileListAndChunkGeneration() {
     }
   };
 
-  const generateChunksForFile = (file: ParsedFile) => {
+  const generateChunksForFile = (file: ParsedFile, forceSelect = false) => {
     fetch('/file/generate-chunks', {
       method: 'POST',
       headers: {
@@ -246,21 +250,16 @@ export default function FileListAndChunkGeneration() {
     })
       .then(res => res.json())
       .then(data => {
-        if (data.chunks) {
-          const updatedFiles = files.map(f => {
-            if (f.id === file.id) {
-              return { ...f, fileChunkQuestions: data.chunks };
-            }
-            return f;
-          });
-          setFiles(updatedFiles);
-
-          if (selectedFiles.has(file.id)) {
-            const allChunks = [...chunks, ...data.chunks];
-            setChunks(allChunks);
-            setSelectedChunks(allChunks.map(c => c.id));
-          }
+        if (!data.chunks) {
+          setMessage(data.message ?? 'Failed to generate sections.');
+          return;
         }
+        const newChunks: Chunk[] = data.chunks;
+        // Functional updates: this runs after a timeout, so closed-over state is stale.
+        setFiles(prev => prev.map(f => (f.id === file.id ? { ...f, fileChunkQuestions: newChunks } : f)));
+        setChunks(prev => [...prev.filter(c => !newChunks.some(n => n.id === c.id)), ...newChunks]);
+        setSelectedChunks(prev => [...new Set([...prev, ...newChunks.map(c => c.id)])]);
+        if (forceSelect) setSelectedFiles(prev => new Set(prev).add(file.id));
       })
       .catch(() => {
         setMessage('Failed to generate chunks.');
@@ -272,171 +271,189 @@ export default function FileListAndChunkGeneration() {
     return type.toUpperCase();
   };
 
+  const handleQuizCreated = () => {
+    setRefreshKey(prev => prev + 1);
+    setSelectedChunks([]);
+    setSelectedFiles(new Set());
+    setChunks([]);
+    setFiles(prev => prev.map(f => ({ ...f, fileChunkQuestions: [] })));
+  };
+
   return (
-    <AppLayout breadcrumbs={[{ title: 'Manage Files', href: '/file/show' }]}>
-      <Head title="Files and Quiz Creation" />
+    <AppLayout breadcrumbs={[{ title: 'Quiz Studio', href: '/file/show' }]}>
+      <Head title="Quiz Studio" />
 
-      <div className="max-w-7xl mx-auto p-8 space-y-8">
-        <header className="flex flex-col gap-2">
-          <h1 className="text-3xl font-extrabold text-slate-800 tracking-tight">Quiz Creation Studio</h1>
-          <p className="text-slate-500">Transform your documents into interactive learning material.</p>
+      <div className="mx-auto max-w-5xl space-y-10 px-4 py-6 sm:space-y-14 sm:p-8">
+        <header className="space-y-1">
+          <h1 className="text-2xl font-bold sm:text-3xl">Quiz Studio</h1>
+          <p className="max-w-prose text-muted-foreground">
+            Turn your documents into quizzes: pick documents, pick sections, then name the quiz.
+          </p>
         </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          {/* Step 1: Select Files */}
-          <div className="lg:col-span-1 space-y-4">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="bg-primary text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold">1</div>
-              <h2 className="text-xl font-bold text-slate-800">Select Documents</h2>
+        {message && (
+          <p className="text-sm text-muted-foreground" role="status" aria-live="polite">{message}</p>
+        )}
+
+        <div className="grid gap-10 lg:grid-cols-2 lg:gap-12">
+          {/* Step 1: documents */}
+          <section className="space-y-4" aria-labelledby="step-documents">
+            <div className="space-y-1 border-b pb-3">
+              <h2 id="step-documents" className="text-xl font-semibold">1. Choose documents</h2>
+              <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+                {selectedFiles.size === 0 ? 'Nothing selected yet.' : `${selectedFiles.size} selected`}
+              </p>
             </div>
 
-            <div className="space-y-3">
-              <FileStatusDisplay
-                isLoading={isFetchingFiles}
-                hasFiles={files.length > 0}
-                loadingMessage="Loading documents..."
-                emptyMessage="No files uploaded yet."
-                emptyIcon={FileText}
-                statusCardClassName="py-12"
-                childrenWrapperClassName="space-y-3"
-              >
-                {files.map(file => (
-                  <Card
-                    key={`${file.file_type}-${file.id}`}
-                    className={`cursor-pointer transition-all border-slate-200 hover:border-primary/50 ${isFileSelected(file.id) ? 'ring-2 ring-primary border-primary bg-blue-50/30' : 'hover:bg-slate-50'}`}
-                    onClick={() => handleFileToggle(file)}
-                  >
-                    <CardContent className="p-4 flex items-center gap-4">
-                      <div className={`p-2 rounded-lg ${isFileSelected(file.id) ? 'bg-primary text-white' : 'bg-slate-100 text-slate-400'}`}>
-                        <FileText className="w-5 h-5" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-bold text-slate-700 truncate text-sm">{file.original_name || 'Unnamed File'}</p>
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{getFileTypeLabel(file.file_type)}</p>
-                      </div>
-                      {isFileSelected(file.id) && (
-                        <CheckCircle2 className="text-primary w-5 h-5" />
-                      )}
-                    </CardContent>
-                  </Card>
-                ))}
-              </FileStatusDisplay>
+            <FileStatusDisplay
+              isLoading={isFetchingFiles}
+              hasFiles={files.length > 0}
+              loadingMessage="Loading documents..."
+              emptyMessage="No files uploaded yet."
+              emptyIcon={FileText}
+              statusCardClassName="py-12"
+              childrenWrapperClassName=""
+            >
+              <ul className="max-h-[50vh] divide-y overflow-y-auto border-y sm:max-h-96">
+                {files.map(file => {
+                  const inputId = `file-${file.file_type}-${file.id}`;
+                  const selected = isFileSelected(file.id);
+                  return (
+                    <li key={inputId}>
+                      <label
+                        htmlFor={inputId}
+                        className={`flex min-h-12 cursor-pointer items-start gap-3 py-3 pr-2 pl-3 transition-colors duration-150 hover:bg-accent/60 ${
+                          selected ? 'margin-rule bg-accent/40' : ''
+                        }`}
+                      >
+                        <Checkbox
+                          id={inputId}
+                          checked={selected}
+                          onCheckedChange={() => handleFileToggle(file)}
+                          className="mt-1"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{file.original_name || 'Unnamed file'}</span>
+                          <span className="block text-sm text-muted-foreground">{getFileTypeLabel(file.file_type)}</span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </FileStatusDisplay>
 
-              {selectedFiles.size > 0 && (
-                <div className="pt-4 animate-in fade-in slide-in-from-top-2">
-                  <Button
-                    onClick={generateChunks}
-                    disabled={loadingChunks}
-                    className="w-full bg-primary hover:bg-primary/90 text-white font-bold h-12 rounded-xl"
-                  >
-                    {loadingChunks ? 'Generating Chunks...' : 'Generate Chunks for Selected'}
+            {selectedFiles.size > 0 && (
+              <Button type="button" variant="outline" className="min-h-11 w-full sm:w-auto" onClick={generateChunks} disabled={loadingChunks}>
+                {loadingChunks && <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />}
+                {loadingChunks ? 'Splitting into sections' : 'Split into sections'}
+              </Button>
+            )}
+          </section>
+
+          {/* Step 2: chunks */}
+          <section
+            className={`space-y-4 ${selectedFiles.size === 0 ? 'opacity-60' : ''}`}
+            aria-labelledby="step-sections"
+          >
+            <div className="space-y-1 border-b pb-3">
+              <h2 id="step-sections" className="text-xl font-semibold">2. Choose sections</h2>
+              <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+                {chunks.length === 0 ? 'Sections appear once your documents are split.' : `${selectedChunks.length} of ${chunks.length} selected`}
+              </p>
+            </div>
+
+            {chunks.length > 0 ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-0" onClick={() => setSelectedChunks(chunks.map(c => c.id))} disabled={allChunksSelected}>
+                    Select all
                   </Button>
-                  <p className="text-[10px] text-slate-500 mt-2">
-                    {selectedFiles.size} file(s) selected
-                  </p>
+                  <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-0" onClick={() => setSelectedChunks([])} disabled={selectedChunks.length === 0}>
+                    Clear
+                  </Button>
+                  {chunks.length > SCROLL_HINT_THRESHOLD && (
+                    <span className="text-sm text-muted-foreground">Scroll the list to see all {chunks.length} sections.</span>
+                  )}
                 </div>
-              )}
-            </div>
 
-            {/* Step 2: Select Chunks */}
-            <div className={`lg:col-span-1 space-y-6 transition-opacity duration-300 ${!selectedFiles.size ? 'opacity-30 pointer-events-none' : 'opacity-100'}`}>
-              <div className="flex items-center gap-3 mb-2">
-                <div className={`bg-primary text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold ${chunks.length === 0 ? 'bg-slate-300' : ''}`}>2</div>
-                <h2 className="text-xl font-bold text-slate-800">Select Chunks</h2>
-              </div>
-
-              {chunks.length > 0 ? (
-                <Card className="border-slate-200 shadow-sm overflow-hidden max-h-[600px] overflow-y-auto">
-                  <CardHeader className="bg-slate-50/50 border-b border-slate-100 p-4">
-                    <CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                      <Layers className="w-5 h-5 text-primary" />
-                      Available Chunks ({chunks.length})
-                    </CardTitle>
-                    <CardDescription>Select specific sections to include in your quiz.</CardDescription>
-                  </CardHeader>
-                  <CardContent className="p-4">
-                    <div className="grid grid-cols-1 gap-3">
-                      {chunks.map(chunk => (
-                        <div
-                          key={chunk.id}
-                          className={`flex items-start p-3 border rounded-xl transition-all cursor-pointer hover:bg-slate-50 group ${isChunkSelected(chunk.id) ? 'border-primary bg-blue-50 ring-1 ring-primary' : 'border-slate-200'}`}
-                          onClick={() => toggleChunkSelection(chunk.id)}
-                        >
-                          <Checkbox
-                            id={`chunk-${chunk.id}`}
-                            checked={isChunkSelected(chunk.id)}
-                            onCheckedChange={() => toggleChunkSelection(chunk.id)}
-                            className="mt-1 border-slate-300 data-[state=checked]:bg-primary"
-                          />
-                          <div className="ml-3 flex-1 min-w-0">
-                            <label htmlFor={`chunk-${chunk.id}`} className="font-bold text-slate-700 cursor-pointer group-hover:text-primary transition-colors block text-sm">
-                              {chunk.summary || `Section ${chunk.id}`}
-                            </label>
-                            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">
-                              {chunk.file_name || ''} • Range: {chunk.start_position.toLocaleString()} - {chunk.stop_position.toLocaleString()}
-                            </p>
-                          </div>
+                <div className="max-h-[50vh] overflow-y-auto border-y sm:max-h-96" tabIndex={0} role="group" aria-label="Sections">
+                  {chunkGroups.map(group => {
+                    const groupIds = group.chunks.map(c => c.id);
+                    const pickedCount = groupIds.filter(id => selectedChunks.includes(id)).length;
+                    const groupAllPicked = pickedCount === groupIds.length;
+                    return (
+                      <div key={group.key}>
+                        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-muted px-3 py-2">
+                          <h3 className="min-w-0 truncate text-sm font-semibold">{group.name}</h3>
+                          <button
+                            type="button"
+                            className="min-h-11 shrink-0 px-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline sm:min-h-0"
+                            onClick={() => toggleGroup(groupIds, groupAllPicked)}
+                          >
+                            {groupAllPicked ? 'Clear' : 'Select'} {pickedCount}/{groupIds.length}
+                          </button>
                         </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              ) : (
-                <div className="bg-slate-100 rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center">
-                  <Layers className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-                  <p className="text-slate-400 font-medium">No chunks available. Generate chunks first.</p>
+                        <ul className="divide-y">
+                          {group.chunks.map(chunk => {
+                            const inputId = `chunk-${chunk.id}`;
+                            const selected = isChunkSelected(chunk.id);
+                            return (
+                              <li key={chunk.id}>
+                                <label
+                                  htmlFor={inputId}
+                                  className={`flex min-h-12 cursor-pointer items-start gap-3 py-3 pr-2 pl-3 transition-colors duration-150 hover:bg-accent/60 ${
+                                    selected ? 'margin-rule bg-accent/40' : ''
+                                  }`}
+                                >
+                                  <Checkbox
+                                    id={inputId}
+                                    checked={selected}
+                                    onCheckedChange={() => toggleChunkSelection(chunk.id)}
+                                    className="mt-1"
+                                  />
+                                  <span className="min-w-0">
+                                    <span className="block font-medium">{chunk.summary || `Section ${chunk.id}`}</span>
+                                    <span className="block text-sm text-muted-foreground tabular-nums">
+                                      characters {chunk.start_position.toLocaleString()} to {chunk.stop_position.toLocaleString()}
+                                    </span>
+                                  </span>
+                                </label>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
-          </div>
+              </>
+            ) : (
+              <div className="space-y-2 rounded border border-dashed p-8">
+                <Layers className="size-6 text-muted-foreground" aria-hidden="true" />
+                <p className="text-muted-foreground">No sections yet. Choose a document and split it first.</p>
+              </div>
+            )}
+          </section>
         </div>
 
-        {/* Step 3: Quiz Creation */}
-        <div className="lg:col-span-3 space-y-6">
-          {selectedChunks.length > 0 && (
-            <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-              <Card className="border-primary/20 shadow-md bg-white overflow-hidden ring-1 ring-primary/10">
-                <CardHeader className="bg-blue-50/50 border-b border-blue-100">
-                  <CardTitle className="text-lg font-bold text-primary flex items-center gap-2">
-                    <CheckCircle2 className="w-5 h-5" />
-                    Step 3: Finalize Quiz ({selectedChunks.length} chunk(s) selected)
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-8">
-                  <QuizCreation
-                    chunkIds={selectedChunks}
-                    onQuizCreated={() => {
-                      setRefreshKey(prev => prev + 1);
-                      setSelectedChunks([]);
-                      setSelectedFiles(new Set());
-                      setChunks([]);
-                      setFiles(prev => prev.map(f => ({ ...f, fileChunkQuestions: [] })));
-                    }}
-                  />
-                </CardContent>
-              </Card>
-            </div>
-          )}
-          {selectedFiles.size > 0 && selectedChunks.length === 0 && (
-            <div className="bg-slate-100 rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center">
-              <Layers className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-              <p className="text-slate-400 font-medium">Select chunks from your documents to create a quiz.</p>
-            </div>
-          )}
-        </div>
-      </div>
+        {/* Step 3: create the quiz */}
+        {selectedChunks.length > 0 && (
+          <section className="margin-rule space-y-6 rounded border bg-card py-5 pr-4 pl-6 sm:py-6 sm:pr-6 sm:pl-8" aria-labelledby="step-create">
+            <h2 id="step-create" className="text-xl font-semibold tabular-nums">
+              3. Create the quiz <span className="font-normal text-muted-foreground">({selectedChunks.length} {selectedChunks.length === 1 ? 'section' : 'sections'})</span>
+            </h2>
+            <QuizCreation chunkIds={selectedChunks} onQuizCreated={handleQuizCreated} />
+          </section>
+        )}
 
-      {/* Available Quizzes List */}
-      <div className="pt-10 border-t border-slate-200">
-        <header className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-3">
-            <div className="bg-slate-800 text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold">
-              <List className="w-4 h-4" />
-            </div>
-            <h2 className="text-2xl font-bold text-slate-800">Your Generated Quizzes</h2>
+        {/* Existing quizzes live inside the same container as the steps above */}
+        <section className="space-y-4" aria-labelledby="quizzes-heading">
+          <div className="border-b pb-3">
+            <h2 id="quizzes-heading" className="text-xl font-semibold">Your quizzes</h2>
           </div>
-        </header>
-        <QuizzesList key={refreshKey} />
+          <QuizzesList key={refreshKey} />
+        </section>
       </div>
     </AppLayout>
   );

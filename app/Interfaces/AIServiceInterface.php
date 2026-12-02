@@ -24,7 +24,8 @@ interface AIServiceInterface
      * Send a raw prompt to the AI service.
      *
      * @param string $prompt
+     * @param array{temperature?: float} $options Providers apply what they support.
      * @return string
      */
-    public function prompt(string $prompt): string;
+    public function prompt(string $prompt, array $options = []): string;
 }

@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import AppLayout from '@/layouts/app-layout';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Upload, Folder } from 'lucide-react';
+import { Label } from '@/components/ui/label';
+import { Upload, Loader2 } from 'lucide-react';
 
 interface Module {
   id: number;
@@ -145,14 +145,25 @@ export default function FileUpload() {
         .map((r) => r.existing?.id)
         .filter((id): id is number => typeof id === 'number');
 
+      // The server answers 200 even when a file failed to process, so a missing
+      // record is the only reliable sign of failure. Stay here and say why
+      // instead of landing on an empty list.
+      if (ids.length === 0) {
+        const reasons = results.map((r) => r.message).filter(Boolean).join(' ');
+        setMessage(reasons || 'None of the files could be processed.');
+        setUploading(false);
+        return;
+      }
+
       const params = new URLSearchParams({ module_id: moduleId });
       if (ids.length > 0) {
         params.set('file_ids', ids.join(','));
       }
       window.location.href = `/file/show?${params.toString()}`;
     } catch (err) {
-      const msg = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
-      setMessage(msg || 'An error occurred during file upload.');
+      const data = (err as { response?: { data?: { message?: string; error?: string; errors?: Record<string, string[]> } } }).response?.data;
+      const firstValidationError = data?.errors ? Object.values(data.errors)[0]?.[0] : undefined;
+      setMessage(firstValidationError || data?.message || data?.error || 'An error occurred during file upload.');
       setUploading(false);
     }
   };
@@ -170,135 +181,108 @@ export default function FileUpload() {
     setNewModuleName(e.target.value);
   };
 
+  const uploadFailed = message !== '';
+
   return (
     <AppLayout breadcrumbs={[{ title: 'Upload Files', href: '/file/upload' }]}>
       <Head title="Upload Files" />
 
-      <div className="max-w-2xl mx-auto p-6">
-        <Card className="border-slate-200 shadow-sm overflow-hidden">
-          <CardHeader className="bg-slate-50/50 border-b border-slate-100 p-8 text-center">
-            <div className="mx-auto w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mb-4">
-              <Upload className="text-primary w-6 h-6" />
-            </div>
-            <CardTitle className="text-2xl font-bold text-slate-800">Upload Documents</CardTitle>
-            <CardDescription className="text-slate-500">
-              Select PDF, PowerPoint, or Word documents to generate quizzes.
-            </CardDescription>
-          </CardHeader>
+      <div className="mx-auto w-full max-w-2xl space-y-8 px-4 py-6 sm:space-y-10 sm:p-8">
+        <header className="space-y-1">
+          <h1 className="text-2xl font-bold sm:text-3xl">Upload documents</h1>
+          <p className="text-muted-foreground">Add PDF, PowerPoint or Word files, then turn them into quizzes.</p>
+        </header>
 
-          <CardContent className="p-8">
-            <form onSubmit={submit} className="space-y-6">
-              {/* Module Selection */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-                  <Folder className="w-4 h-4 text-primary" />
-                  <h3 className="text-sm font-bold uppercase tracking-widest text-slate-500">Select Module</h3>
-                </div>
-                <div className="space-y-3">
-                  <Select
-value={moduleId}
-                  onValueChange={handleModuleSelect}
-                  >
-                    <SelectTrigger className="h-11 border-slate-200">
-                      <SelectValue placeholder="Choose a module..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {modules.map((m) => (
-                        <SelectItem key={m.id} value={String(m.id)}>
-                          {m.name}
-                        </SelectItem>
-                      ))}
-                      <SelectItem value="new">
-                        <Folder className="w-3.5 h-3.5 mr-2" /> Create New Module
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                  {showNewModuleInput && (
-                    <div className="flex gap-2">
-                      <Input
-                        id="new_module_name"
-                        name="new_module_name"
-value={newModuleName}
-                        onChange={handleNewModuleNameChange}
-                        placeholder="Module name (e.g. Biology 101)"
-                        className="border-slate-200 focus:ring-primary h-11 flex-1"
-                      />
-                      <Button
-                        type="button"
-                        onClick={async () => {
-                          if (!newModuleName.trim()) return;
-                          const id = await createModule(newModuleName);
-                          if (id) {
-                            setModuleId(String(id));
-                            setShowNewModuleInput(false);
-                          }
-                        }}
-                        disabled={!newModuleName.trim() || uploading}
-                      >
-                        Create
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* File Selection */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-                  <Upload className="w-4 h-4 text-primary" />
-                  <h3 className="text-sm font-bold uppercase tracking-widest text-slate-500">Select Files</h3>
-                </div>
-                <div className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-10 hover:border-primary hover:bg-blue-50/50 transition-all cursor-pointer relative group">
-                  <Input
-                    id="files"
-                    name="files[]"
-                    type="file"
-                    multiple
-                    required
-                    onChange={onFileChange}
-                    className="absolute inset-0 opacity-0 cursor-pointer z-10"
-                    disabled={uploading}
-                  />
-                  <div className="text-center space-y-2">
-                    <p className="font-bold text-slate-700 group-hover:text-primary transition-colors">
-                      {selectedFiles.length > 0 ? `${selectedFiles.length} file(s) selected` : 'Click to select files'}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      PDF, PPTX, DOCX (Max {maxFiles} files, {maxSizeMB}MB each)
-                    </p>
-                  </div>
-                </div>
-
-                {selectedFiles.length > 0 && (
-                  <ul className="text-sm text-slate-600 space-y-1 mt-4">
-                    {selectedFiles.map((file, i) => (
-                      <li key={i} className="flex items-center gap-2">
-                        <span className="w-1.5 h-1.5 bg-primary rounded-full" />
-                        {file.name} ({Math.round(file.size / 1024)}KB)
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-4">
+        <form onSubmit={submit} className="space-y-10">
+          <section className="space-y-3" aria-labelledby="upload-module">
+            <h2 id="upload-module" className="border-b pb-2 text-lg font-semibold">1. Choose a module</h2>
+            <Label htmlFor="module" className="sr-only">Module</Label>
+            <Select value={moduleId} onValueChange={handleModuleSelect}>
+              <SelectTrigger id="module">
+                <SelectValue placeholder="Choose a module" />
+              </SelectTrigger>
+              <SelectContent>
+                {modules.map((m) => (
+                  <SelectItem key={m.id} value={String(m.id)}>{m.name}</SelectItem>
+                ))}
+                <SelectItem value="new">Create a new module</SelectItem>
+              </SelectContent>
+            </Select>
+            {showNewModuleInput && (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Label htmlFor="new_module_name" className="sr-only">New module name</Label>
+                <Input
+                  id="new_module_name"
+                  name="new_module_name"
+                  value={newModuleName}
+                  onChange={handleNewModuleNameChange}
+                  placeholder="Module name, e.g. Biology 101"
+                  className="h-11 flex-1"
+                />
                 <Button
-                  type="submit"
-                  disabled={uploading || selectedFiles.length === 0 || !moduleId}
-                  className="w-full bg-primary hover:bg-primary/90 text-white font-bold h-12 rounded-lg shadow-sm"
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={async () => {
+                    if (!newModuleName.trim()) return;
+                    const id = await createModule(newModuleName);
+                    if (id) {
+                      setModuleId(String(id));
+                      setShowNewModuleInput(false);
+                    }
+                  }}
+                  disabled={!newModuleName.trim() || uploading}
                 >
-                  {uploading ? 'Processing...' : 'Upload & Create Quiz'}
+                  Create
                 </Button>
-
-                {message && (
-                  <p className={`text-center text-sm font-bold ${message.includes('success') || message.includes('uploaded') ? 'text-lime-600' : 'text-red-500'}`}>
-                    {message}
-                  </p>
-                )}
               </div>
-            </form>
-          </CardContent>
-        </Card>
+            )}
+          </section>
+
+          <section className="space-y-3" aria-labelledby="upload-files">
+            <h2 id="upload-files" className="border-b pb-2 text-lg font-semibold">2. Choose files</h2>
+            <div className="relative flex flex-col items-center justify-center gap-2 rounded border border-dashed p-6 text-center sm:p-10 transition-colors duration-150 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring hover:border-primary hover:bg-accent/40">
+              <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
+              <Label htmlFor="files" className="cursor-pointer text-base font-medium">
+                {selectedFiles.length > 0 ? `${selectedFiles.length} ${selectedFiles.length === 1 ? 'file' : 'files'} selected` : 'Tap to choose files'}
+              </Label>
+              <p className="text-sm text-muted-foreground tabular-nums">
+                PDF, PPTX or DOCX. Up to {maxFiles} files, {maxSizeMB}MB each.
+              </p>
+              <Input
+                id="files"
+                name="files[]"
+                type="file"
+                multiple
+                accept=".pdf,.pptx,.docx"
+                onChange={onFileChange}
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+                disabled={uploading}
+              />
+            </div>
+
+            {selectedFiles.length > 0 && (
+              <ul className="divide-y border-y">
+                {selectedFiles.map((file, i) => (
+                  <li key={i} className="flex items-center justify-between gap-4 py-2">
+                    <span className="min-w-0 truncate">{file.name}</span>
+                    <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{Math.round(file.size / 1024).toLocaleString()} KB</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <div className="space-y-3">
+            <Button type="submit" size="lg" className="min-h-12 w-full sm:w-auto" disabled={uploading || selectedFiles.length === 0 || !moduleId}>
+              {uploading && <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />}
+              {uploading ? 'Processing your files' : 'Upload and continue'}
+            </Button>
+            {uploadFailed && (
+              <p className="margin-rule py-2 pl-4 font-medium text-destructive" role="alert">{message}</p>
+            )}
+          </div>
+        </form>
       </div>
     </AppLayout>
   );

@@ -49,7 +49,9 @@ class MasteryProgressService
      */
     public function forgetUser(int $userId): void
     {
-        Cache::forever($this->versionKey($userId), $this->version($userId) + 1);
+        // add + increment is atomic, so two concurrent bumps cannot both write the same next version.
+        Cache::add($this->versionKey($userId), 0);
+        Cache::increment($this->versionKey($userId));
     }
 
     /**
@@ -192,7 +194,9 @@ class MasteryProgressService
 
             // Build a continuous day series so the chart has no gaps
             $series = [];
-            $running = 0;
+            // Questions mastered before the window are the starting point, not zero.
+            $windowStart = now()->subDays($days - 1)->format('Y-m-d');
+            $running = array_sum(array_filter($masteredByDay, fn ($day) => $day < $windowStart, ARRAY_FILTER_USE_KEY));
             for ($i = $days - 1; $i >= 0; $i--) {
                 $date = now()->subDays($i)->format('Y-m-d');
                 $running += $masteredByDay[$date] ?? 0;

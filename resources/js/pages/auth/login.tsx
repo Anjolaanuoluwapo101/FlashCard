@@ -51,7 +51,8 @@ export default function Login({ status, canResetPassword }: LoginProps) {
             await axios.get('/user', { withCredentials: true });
             // Redirect or update UI
             router.visit('/dashboard');
-        } catch (error: any) {
+        } catch (err) {
+            const error = err as { response?: { data?: { errors?: Record<string, string>; message?: string } } };
             if (error.response && error.response.data && error.response.data.errors) {
                 setError({
                     email: error.response.data.errors.email || '',
@@ -121,7 +122,7 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                         <Label htmlFor="remember">Remember me</Label>
                     </div>
                     <Button type="submit" className="mt-4 w-full" tabIndex={4} disabled={processing || loading}>
-                        {(processing || loading) && <LoaderCircle className="h-4 w-4 animate-spin" />}
+                        {(processing || loading) && <LoaderCircle className="size-4 motion-safe:animate-spin" />}
                         Log in
                     </Button>
                 </div>
@@ -132,7 +133,7 @@ export default function Login({ status, canResetPassword }: LoginProps) {
                     </TextLink>
                 </div>
             </form>
-            {status && <div className="mb-4 text-center text-sm font-medium text-green-600">{status}</div>}
+            {status && <div className="mb-4 text-sm font-medium text-success">{status}</div>}
         </AuthLayout>
     );
 }

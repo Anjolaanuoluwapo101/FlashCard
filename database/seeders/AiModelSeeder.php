@@ -13,21 +13,21 @@ class AiModelSeeder extends Seeder
             ['name' => 'Gemini Pro'],
             [
                 'component_name' => 'GeminiAPI',
-                'required_params' => json_encode(['api_key'])
+                'required_params' => ['api_key']
             ]
         );
         AiModel::updateOrCreate(
             ['name' => 'OpenAI GPT-4'],
             [
                 'component_name' => 'OpenAIApiComponent',
-                'required_params' => json_encode(['api_key', 'org_id'])
+                'required_params' => ['api_key', 'org_id']
             ]
         );
         AiModel::updateOrCreate(
             ['name' => 'Claude 3'],
             [
                 'component_name' => 'ClaudeApiComponent',
-                'required_params' => json_encode(['api_key'])
+                'required_params' => ['api_key']
             ]
         );
     }

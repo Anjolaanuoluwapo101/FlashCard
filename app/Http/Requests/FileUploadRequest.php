@@ -17,7 +17,7 @@ class FileUploadRequest extends FormRequest
         $maxSize = (int) config('app.max_file_size_mb', 5) * 1024; // KB
 
         return [
-            'files' => 'required|array|max:' . $maxFiles,
+            'files' => 'required|array|min:1|max:' . $maxFiles,
             'files.*' => 'required|file|mimes:pdf,pptx,docx|max:' . $maxSize,
             'module_id' => 'nullable|exists:modules,id',
         ];
@@ -29,6 +29,7 @@ class FileUploadRequest extends FormRequest
         $maxSize = (int) config('app.max_file_size_mb', 5);
 
         return [
+            'files.min' => 'Please select at least one file to upload.',
             'files.required' => 'Please select at least one file to upload.',
             'files.array' => 'Invalid file selection.',
             'files.max' => 'You can upload a maximum of ' . $maxFiles . ' files at a time.',

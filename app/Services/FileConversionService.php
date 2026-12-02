@@ -56,6 +56,32 @@ class FileConversionService
         }
     }
 
+    /**
+     * Convert a file that already sits in storage. Returns the stored PDF path or null on failure.
+     */
+    public function convertStoredToPdf(string $storagePath, string $originalName): ?string
+    {
+        $stream = Storage::readStream($storagePath);
+        if (!$stream) {
+            Log::error('Conversion input missing from storage', ['path' => $storagePath]);
+            return null;
+        }
+
+        $tmp = tempnam(sys_get_temp_dir(), 'conv_');
+        try {
+            $out = fopen($tmp, 'w');
+            stream_copy_to_stream($stream, $out);
+            fclose($out);
+
+            return $this->convertToPdf(new \SplFileInfo($tmp), $originalName);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+            @unlink($tmp);
+        }
+    }
+
     private function doConvert($file, $originalName)
     {
         if (!$this->serviceBaseUrl) {

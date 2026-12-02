@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { PlayCircle, Clock, CheckCircle2 } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
+import { AlertCircle, ArrowRight } from 'lucide-react';
+
+const SKELETON_ROW_COUNT = 3;
 
 interface Session {
     id: number;
@@ -20,6 +22,13 @@ interface SessionListProps {
     onResumeSession: (quizId: number, mode: string) => void;
     refreshKey: number;
 }
+
+const formatLastActive = (iso: string): string => {
+    const date = new Date(iso);
+    const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return `${day}, ${time}`;
+};
 
 export default function SessionList({ onResumeSession, refreshKey }: SessionListProps) {
     const [sessions, setSessions] = useState<Session[]>([]);
@@ -45,71 +54,65 @@ export default function SessionList({ onResumeSession, refreshKey }: SessionList
     };
 
     if (loading) {
-        return <div className="flex justify-center p-8 text-gray-500 italic">Loading past sessions...</div>;
+        return (
+            <div className="divide-y border-y" aria-busy="true" aria-label="Loading sessions">
+                {Array.from({ length: SKELETON_ROW_COUNT }, (_, i) => (
+                    <div key={i} className="flex items-center justify-between gap-4 py-4">
+                        <div className="space-y-2">
+                            <Skeleton className="h-5 w-48" />
+                            <Skeleton className="h-4 w-32" />
+                        </div>
+                        <Skeleton className="h-9 w-24" />
+                    </div>
+                ))}
+            </div>
+        );
     }
 
     if (error) {
         return (
-            <Card className="border-red-200 bg-red-50">
-                <CardContent className="flex items-center justify-between p-4 text-red-700">
-                    <p>{error}</p>
-                    <button type="button" onClick={fetchSessions} className="text-sm font-semibold underline">
-                        Retry
-                    </button>
-                </CardContent>
-            </Card>
+            <div className="flex flex-col gap-3 rounded border border-destructive/50 bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4" role="alert">
+                <p className="flex items-center gap-2">
+                    <AlertCircle className="size-5 shrink-0 text-destructive" aria-hidden="true" />
+                    {error}
+                </p>
+                <Button type="button" variant="outline" size="sm" onClick={fetchSessions}>
+                    Try again
+                </Button>
+            </div>
         );
     }
 
     if (sessions.length === 0) {
         return (
-            <Card className="bg-gray-50 border-dashed">
-                <CardContent className="flex flex-col items-center justify-center p-8 text-gray-500">
-                    <Clock className="w-10 h-10 mb-2 opacity-20" />
-                    <p>No previous sessions found.</p>
-                </CardContent>
-            </Card>
+            <div className="space-y-1 rounded border border-dashed p-8">
+                <p className="font-semibold">No sessions yet</p>
+                <p className="text-muted-foreground">Start one from the "New session" tab and it will show up here.</p>
+            </div>
         );
     }
 
     return (
-        <div className="space-y-4">
-            <h3 className="text-lg font-semibold flex items-center">
-                <Clock className="w-5 h-5 mr-2 text-blue-600" />
-                Resume Previous Sessions
-            </h3>
-            <div className="grid grid-cols-1 gap-4">
-                {sessions.map((session) => (
-                    <Card key={session.id} className="hover:border-blue-300 transition-colors">
-                        <CardHeader className="pb-2">
-                            <CardTitle className="text-md flex justify-between items-start">
-                                <span>{session.quiz?.title || 'Untitled Session'}</span>
-                                <span className="text-xs font-normal bg-blue-100 text-blue-700 px-2 py-1 rounded-full uppercase">
-                                    {session.current_mode}
-                                </span>
-                            </CardTitle>
-                            <CardDescription className="text-xs">
-                                Last active: {new Date(session.updated_at).toLocaleDateString()} at {new Date(session.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="flex justify-between items-center pt-0">
-                            <div className="text-xs text-gray-500 flex items-center">
-                                <CheckCircle2 className="w-3 h-3 mr-1 text-green-500" />
-                                Progress: Chunk {session.current_chunk_index + 1}
-                            </div>
-                            <Button 
-                                size="sm" 
-                                variant="outline" 
-                                className="h-8 text-xs flex items-center gap-1 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200"
-                                onClick={() => onResumeSession(session.quiz_id, session.current_mode)}
-                            >
-                                <PlayCircle className="w-3 h-3" />
-                                Resume
-                            </Button>
-                        </CardContent>
-                    </Card>
-                ))}
-            </div>
-        </div>
+        <ul className="divide-y border-y">
+            {sessions.map((session) => (
+                <li key={session.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                    <div className="min-w-0 space-y-1">
+                        <p className="truncate font-semibold">{session.quiz?.title || 'Untitled session'}</p>
+                        <p className="text-sm text-muted-foreground tabular-nums">
+                            <span className="capitalize">{session.current_mode}</span>
+                            {' · '}Section {session.current_chunk_index + 1}
+                            {' · '}Last active {formatLastActive(session.updated_at)}
+                        </p>
+                    </div>
+                    <Button
+                        variant="outline"
+                        className="min-h-11 w-full sm:w-auto"
+                        onClick={() => onResumeSession(session.quiz_id, session.current_mode)}
+                    >
+                        Resume <ArrowRight aria-hidden="true" />
+                    </Button>
+                </li>
+            ))}
+        </ul>
     );
 }

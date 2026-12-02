@@ -15,7 +15,7 @@ class UserAiModelSettingTest extends TestCase
     private function model(): AiModel
     {
         return AiModel::create([
-            'name' => 'Test', 'component_name' => 'test', 'required_params' => ['api_key'],
+            'name' => 'Test', 'component_name' => 'GeminiAPI', 'required_params' => ['api_key', 'region'],
         ]);
     }
 
@@ -26,11 +26,13 @@ class UserAiModelSettingTest extends TestCase
 
         $this->actingAs($user)->postJson('/settings/ai-model', [
             'ai_model_id' => $model->id,
-            'params' => json_encode(['api_key' => 'k', 'is_admin' => true]),
+            'params' => json_encode(['api_key' => 'k', 'region' => 'eu', 'is_admin' => true]),
         ])->assertOk()->assertJsonPath('message', 'AI model settings updated.');
 
         $stored = UserAiModelSetting::where('user_id', $user->id)->firstOrFail();
-        $this->assertSame(['api_key' => 'k'], $stored->params);
+        // The secret goes to the encrypted column, never into params.
+        $this->assertSame(['region' => 'eu'], $stored->params);
+        $this->assertSame('k', $stored->api_key);
     }
 
     public function test_non_object_or_oversized_params_are_rejected(): void

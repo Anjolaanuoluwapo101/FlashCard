@@ -20,11 +20,14 @@ use app\Factories\FileModelFinder;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use App\Models\StudyBuddyAttempt;
-use App\Services\DeepSeekService;
+use App\Services\GradingService;
 
 
 class StudyBuddyController extends Controller
 {
+    // Similarity at or above this counts as a pass when the AI grader is unavailable.
+    private const FALLBACK_SIMILARITY_PERCENT = 70;
+
     // List all Study Buddy sessions for the user
     public function listSessions(Request $request)
     {
@@ -211,6 +214,44 @@ class StudyBuddyController extends Controller
         ]);
     }
 
+    // Generate questions for sections that still have none (e.g. after an AI outage)
+    public function generateMissing(Request $request, ChunkQuestionGeneratorService $chunkService, $sessionId)
+    {
+        $maxChunksPerRequest = 3;
+
+        $session = StudyBuddySession::where('id', $sessionId)
+            ->where('user_id', $request->user()->id)
+            ->firstOrFail();
+        $quiz = Quiz::findOrFail($session->quiz_id);
+
+        $attempted = 0;
+        $created = 0;
+        foreach (FileChunkQuestion::whereIn('id', $quiz->chunk_ids ?? [])->orderBy('id')->get() as $chunk) {
+            $missing = [];
+            if (!ObjectiveQuestion::where('file_chunk_question_id', $chunk->id)->exists()) {
+                $missing[] = 'objective';
+            }
+            if (!TheoryQuestion::where('file_chunk_question_id', $chunk->id)->exists()) {
+                $missing[] = 'theory';
+            }
+            if ($missing === []) {
+                continue;
+            }
+            if ($attempted >= $maxChunksPerRequest) {
+                break;
+            }
+            $attempted++;
+            foreach ($missing as $format) {
+                $chunkService->generateQuestionsForChunkRecord($chunk, $format, true);
+            }
+            $created += ObjectiveQuestion::where('file_chunk_question_id', $chunk->id)->count()
+                + TheoryQuestion::where('file_chunk_question_id', $chunk->id)->count();
+        }
+
+        // Report real output so the UI can tell "nothing was created" from success.
+        return response()->json(['sections_attempted' => $attempted, 'questions_total' => $created], $attempted > 0 && $created === 0 ? 502 : 200);
+    }
+
     // Serve the next question (chunk-aware, mode-aware)
     /**
      * Return unanswered questions for a given chunk and mode.
@@ -264,6 +305,54 @@ class StudyBuddyController extends Controller
     }
 
     /**
+     * Weak ids arrive as "type:id" strings or {id,type} objects. A bare id is
+     * ambiguous in mixed mode, so it matches both types there (the old behaviour).
+     *
+     * @return array<int, string>
+     */
+    private function normaliseWeakKeys(mixed $weak, string $mode): array
+    {
+        $keys = [];
+        foreach (is_array($weak) ? $weak : [] as $item) {
+            if (is_array($item) && isset($item['id'], $item['type'])) {
+                $keys[] = $item['type'] . ':' . (int) $item['id'];
+            } elseif (is_string($item) && preg_match('/^(objective|theory):\d+$/', $item) === 1) {
+                $keys[] = $item;
+            } elseif (is_numeric($item)) {
+                foreach ($mode === 'mixed' ? ['objective', 'theory'] : [$mode] as $type) {
+                    $keys[] = $type . ':' . (int) $item;
+                }
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Finds a question inside the quiz. With a type the lookup is exact; without one
+     * (older clients) objective wins over theory, as it did before.
+     *
+     * @return array{0: ObjectiveQuestion|TheoryQuestion|null, 1: string|null}
+     */
+    private function findQuizQuestion(array $chunkIds, int|string $questionId, ?string $type): array
+    {
+        if (in_array($type, [null, 'objective'], true)) {
+            $q = ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds)->find($questionId);
+            if ($q) {
+                return [$q, 'objective'];
+            }
+        }
+        if (in_array($type, [null, 'theory'], true)) {
+            $q = TheoryQuestion::whereIn('file_chunk_question_id', $chunkIds)->find($questionId);
+            if ($q) {
+                return [$q, 'theory'];
+            }
+        }
+
+        return [null, null];
+    }
+
+    /**
      * Get the next question for a given session ID and filter.
      *
      * @param  Request  $request
@@ -298,9 +387,12 @@ class StudyBuddyController extends Controller
         }
 
         // Get question IDs answered in this session from StudyBuddyAttempt
+        // Objective and theory ids overlap, so answered/weak sets are keyed by "type:id".
         $answeredIds = StudyBuddyAttempt::where('session_id', $sessionId)
-            ->pluck('question_id')
-            ->toArray();
+            ->get(['mode', 'question_id'])
+            ->map(fn($a) => $a->mode . ':' . $a->question_id)
+            ->all();
+        $weakKeys = $this->normaliseWeakKeys($weakQuestionIds, $currentMode);
 
         $chunks = FileChunkQuestion::with(['objectiveQuestions', 'theoryQuestions'])
             ->whereIn('id', $chunkIds)
@@ -322,18 +414,21 @@ class StudyBuddyController extends Controller
             } else if ($currentMode === 'theory') {
                 $chunkQuestions = $chunk->theoryQuestions;
             } else if ($currentMode === 'mixed') {
-                $chunkQuestions = $chunk->objectiveQuestions->merge($chunk->theoryQuestions);
+                // toBase: Eloquent merge() de-duplicates by id, and the two tables share id ranges.
+                $chunkQuestions = $chunk->objectiveQuestions->toBase()->concat($chunk->theoryQuestions);
             }
 
             foreach ($chunkQuestions as $q) {
-                $isWeak = in_array($q->id, $weakQuestionIds);
+                $qType = $q instanceof ObjectiveQuestion ? 'objective' : 'theory';
+                $isWeak = in_array($qType . ':' . $q->id, $weakKeys, true);
                 $complexity = QuestionComplexity::where('user_id', $session->user_id)
                     ->where('question_id', $q->id)
-                    ->where('question_type', $currentMode === 'mixed' ? ($q instanceof ObjectiveQuestion ? 'objective' : 'theory') : $currentMode)
+                    ->where('question_type', $qType)
                     ->value('complexity') ?? 2;
 
                 $allQuestionsWithMeta[] = [
                     'question' => $q,
+                    'type' => $qType,
                     'is_weak' => $isWeak,
                     'complexity' => $complexity,
                 ];
@@ -345,18 +440,27 @@ class StudyBuddyController extends Controller
         if ($filter === 'weak_only') {
             $filtered = $filtered->where('is_weak', true);
         } else if ($filter === 'answered') {
-            $filtered = $filtered->where(fn($item) => in_array($item['question']->id, $answeredIds));
+            $filtered = $filtered->where(fn($item) => in_array($item['type'] . ':' . $item['question']->id, $answeredIds, true));
         } else if ($filter === 'all') {
             // keep all
         } else { // 'unanswered' or default
-            $filtered = $filtered->where(fn($item) => !in_array($item['question']->id, $answeredIds));
+            $filtered = $filtered->where(fn($item) => !in_array($item['type'] . ':' . $item['question']->id, $answeredIds, true));
         }
 
         // Order: weak first, then complexity 1, then everything else (ascending complexity)
-        $filtered = $filtered->sortBy([
+        // Mixed mode shuffles within each weak/complexity tier. The key is a hash of
+        // session + question, so the order is stable across requests but not by id.
+        $tieBreak = fn(array $item) => $currentMode === 'mixed'
+            ? crc32($session->id . '-' . class_basename($item['question']) . '-' . $item['question']->id)
+            : $item['question']->id;
+
+        $filtered = $filtered->map(function (array $item) use ($tieBreak) {
+            $item['tie'] = $tieBreak($item);
+            return $item;
+        })->sortBy([
             ['is_weak', 'desc'],           // weak questions first
             ['complexity', 'asc'],         // complexity 1 before 2 before 3
-            ['question.id', 'asc'],        // stable ordering by ID
+            ['tie', 'asc'],
         ])->values();
 
         if ($filtered->count() > 0) {
@@ -367,7 +471,8 @@ class StudyBuddyController extends Controller
                 $questionChunkIndex = null;
                 foreach ($chunkIds as $index => $cid) {
                     $chk = $chunks->get($cid);
-                    if ($chk && ($chk->objectiveQuestions->contains('id', $q->id) || $chk->theoryQuestions->contains('id', $q->id))) {
+                    $owned = $nextQuestion['type'] === 'objective' ? $chk?->objectiveQuestions : $chk?->theoryQuestions;
+                    if ($owned && $owned->contains('id', $q->id)) {
                         $questionChunkIndex = $index;
                         break;
                     }
@@ -380,6 +485,7 @@ class StudyBuddyController extends Controller
 
                 return response()->json([
                     'question' => $q,
+                    'type' => $nextQuestion['type'],
                     'chunk_index' => $questionChunkIndex ?? $currentChunkIndex,
                     'mode' => $currentMode,
                     'progress' => $session->progress ?? [],
@@ -440,7 +546,8 @@ class StudyBuddyController extends Controller
     {
 
         $request->validate([
-            'complexity' => 'required|integer|in:1,2,3'
+            'complexity' => 'required|integer|in:1,2,3',
+            'type' => 'nullable|in:objective,theory',
         ]);
         $user = $request->user();
 
@@ -451,16 +558,7 @@ class StudyBuddyController extends Controller
 
         // Only questions belonging to this session's quiz may be tagged.
         $chunkIds = Quiz::findOrFail($session->quiz_id)->chunk_ids ?? [];
-        $question = ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds)->find($questionId);
-        $questionType = null;
-        if ($question) {
-            $questionType = 'objective';
-        } else {
-            $question = TheoryQuestion::whereIn('file_chunk_question_id', $chunkIds)->find($questionId);
-            if ($question) {
-                $questionType = 'theory';
-            }
-        }
+        [$question, $questionType] = $this->findQuizQuestion($chunkIds, $questionId, $request->input('type'));
         if (!$question) {
             return response()->json(['message' => 'Question not found'], 404);
         }
@@ -508,15 +606,11 @@ class StudyBuddyController extends Controller
 
         // Find the question based on mode, restricted to this quiz so ids from other quizzes can't be probed.
         $chunkIds = $quiz->chunk_ids ?? [];
-        $objectives = ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds);
-        $theories = TheoryQuestion::whereIn('file_chunk_question_id', $chunkIds);
-        if ($mode === 'objective') {
-            $question = $objectives->find($questionId);
-        } else if ($mode === 'theory') {
-            $question = $theories->find($questionId);
+        $requestedType = in_array($request->input('type'), ['objective', 'theory'], true) ? $request->input('type') : null;
+        if ($mode === 'objective' || $mode === 'theory') {
+            $question = $this->findQuizQuestion($chunkIds, $questionId, $mode)[0];
         } else if ($mode === 'mixed') {
-            // Try both
-            $question = $objectives->find($questionId) ?? $theories->find($questionId);
+            $question = $this->findQuizQuestion($chunkIds, $questionId, $requestedType)[0];
         } else {
             $question = null;
         }
@@ -530,6 +624,7 @@ class StudyBuddyController extends Controller
         $verdict = null;
         $aiFeedback = null;
         $actualType = null;
+        $aiGraded = true;
 
         if ($mode === 'objective' || ($mode === 'mixed' && $question instanceof ObjectiveQuestion)) {
             $actualType = 'objective';
@@ -538,37 +633,26 @@ class StudyBuddyController extends Controller
         } else if ($mode === 'theory' || ($mode === 'mixed' && $question instanceof TheoryQuestion)) {
             $actualType = 'theory';
             try {
-                $prompt = "You are a helpful tutor grading a theory question.
-Question: \"{$question->question}\"
-Official Correct Answer: \"{$question->answer}\"
-Student's Answer: \"{$answer}\"
-
-Evaluate if the student's answer captures the core meaning of the official answer. 
-Respond ONLY with a valid JSON object in this exact format:
-{\"is_correct\": true, \"feedback\": \"A short helpful sentence of feedback.\"}";
-
-                $aiResponse = app(DeepSeekService::class)->prompt($prompt);
-                $cleanJson = preg_replace('/^```json\s*|\s*```$/', '', trim($aiResponse));
-                $result = json_decode($cleanJson, true);
-
-                $isCorrect = $result['is_correct'] ?? false;
-                $aiFeedback = $result['feedback'] ?? 'Graded by AI';
+                $verdict = app(GradingService::class)->gradeTheoryAnswer($question->question, $question->answer, (string) $answer);
+                $isCorrect = $verdict['is_correct'];
+                $aiFeedback = $verdict['explanation'];
                 $verdict = $isCorrect ? 'correct' : 'incorrect';
-                
+
                 // Keep similarity for data richness
                 similar_text(strip_tags(strtolower($answer)), strip_tags(strtolower($question->answer)), $percent);
                 $similarity = round($percent, 2);
 
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::error("StudyBuddy AI Evaluation Failed: " . $e->getMessage());
-                // Fallback to text similarity if AI fails
+                // Text similarity is only a stand-in verdict, so it must not move the question's complexity.
+                $aiGraded = false;
                 if (is_string($answer) && is_string($question->answer)) {
                     similar_text(strip_tags(strtolower($answer)), strip_tags(strtolower($question->answer)), $percent);
                     $similarity = round($percent, 2);
                 }
-                $isCorrect = ($similarity >= 70);
+                $isCorrect = ($similarity >= self::FALLBACK_SIMILARITY_PERCENT);
                 $verdict = $isCorrect ? 'highly similar' : 'not similar';
-                $aiFeedback = "AI evaluation temporarily unavailable.";
+                $aiFeedback = "AI evaluation temporarily unavailable. This result is an estimate and does not change your mastery score.";
             }
         }
 
@@ -591,6 +675,35 @@ Respond ONLY with a valid JSON object in this exact format:
         // --- Update question_complexity based on answer correctness ---
         // Correct → increase complexity (toward 3, mastered)
         // Wrong   → decrease complexity (toward 1, struggling)
+        if (!$aiGraded) {
+            return response()->json([
+                'result' => $verdict,
+                'is_correct' => $isCorrect,
+                'similarity' => $similarity,
+                'aiFeedback' => $aiFeedback,
+                'ai_graded' => false,
+                'correct_answer' => $question->answer,
+                'your_answer' => $answer,
+                'question_id' => $questionId,
+                'type' => $actualType,
+            ]);
+        }
+
+        // Resubmitting the same answer must not push the question further toward mastered or struggling.
+        if (!$studyAnswer->wasRecentlyCreated && !$studyAnswer->wasChanged('is_correct')) {
+            return response()->json([
+                'result' => $verdict,
+                'is_correct' => $isCorrect,
+                'similarity' => $similarity,
+                'aiFeedback' => $aiFeedback,
+                'ai_graded' => true,
+                'correct_answer' => $question->answer,
+                'your_answer' => $answer,
+                'question_id' => $questionId,
+                'type' => $actualType,
+            ]);
+        }
+
         $currentComplexity = QuestionComplexity::where('user_id', $session->user_id)
             ->where('question_id', $questionId)
             ->where('question_type', $actualType)
@@ -620,6 +733,7 @@ Respond ONLY with a valid JSON object in this exact format:
             'is_correct' => $isCorrect,
             'similarity' => $similarity,
             'aiFeedback' => $aiFeedback,
+            'ai_graded' => true,
             'correct_answer' => $question->answer,
             'your_answer' => $answer,
             'question_id' => $questionId,

@@ -13,7 +13,7 @@ import { initializeTheme } from './hooks/use-appearance';
 axios.defaults.withCredentials = true;
 axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+const appName = import.meta.env.VITE_APP_NAME || 'FlashCard';
 
 createInertiaApp({
     title: (title) => `${title} - ${appName}`,

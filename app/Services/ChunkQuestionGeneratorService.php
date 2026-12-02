@@ -7,12 +7,18 @@ use App\Interfaces\AIServiceInterface;
 use App\Interfaces\ChunkSummarizerInterface;
 use App\Models\FileChunkQuestion;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Models\ObjectiveQuestion;
 use App\Models\TheoryQuestion;
 
 class ChunkQuestionGeneratorService
 {
+    private const LOCK_SECONDS = 600;
+    private const LOCK_WAIT_SECONDS = 120;
+
     protected TextFileChunkReader $chunkReader;
     protected AIServiceInterface $aiService;
 
@@ -55,8 +61,27 @@ class ChunkQuestionGeneratorService
      */
     public function findOrCreateChunk(Model $model, $startPosition = null, ?int $chunkSize = null)
     {
-        $start = $startPosition ?? ($model->position ?? 0);
-        $chunk = $this->chunkReader->readChunk($model, $chunkSize);
+        $start = (int) ($startPosition ?? ($model->position ?? 0));
+
+        // Any recorded chunk that already contains this position is reused as-is. Re-chunking with a
+        // different CHUNK_MAX_SIZE would otherwise create records that overlap the existing ones.
+        $existing = FileChunkQuestion::where([
+            ['file_id', '=', $model->id],
+            ['file_type', '=', get_class($model)],
+            ['file_hash', '=', $model->hash],
+        ])
+            ->where('start_position', '<=', $start)
+            ->where('stop_position', '>', $start)
+            ->orderBy('start_position')
+            ->first();
+
+        if ($existing) {
+            $model->position = $existing->stop_position;
+            $model->save();
+            return $existing;
+        }
+
+        $chunk = $this->chunkReader->readChunk($model, $chunkSize, $start);
         if ($chunk === null) {
             $model->position = 0;
             $model->save();
@@ -64,24 +89,10 @@ class ChunkQuestionGeneratorService
         }
         $stop = $start + strlen($chunk);
 
-        // Check for existing chunk preventing duplicates
-        $existing = FileChunkQuestion::where([
-            ['file_id', '=', $model->id],
-            ['file_type', '=', get_class($model)],
-            ['file_hash', '=', $model->hash],
-        ])
-            ->where('start_position', '<=', $start)
-            ->where('stop_position', '>=', $stop)
-            ->first();
-
-        if ($existing) {
-            return $existing;
-        }
-
         $summary = $this->summarizer->summarize($chunk);
 
         return FileChunkQuestion::create([
-            'user_id' => request()->user()->id,
+            'user_id' => $model->user_id,
             'file_id' => $model->id,
             'file_type' => get_class($model),
             'file_hash' => $model->hash,
@@ -92,69 +103,96 @@ class ChunkQuestionGeneratorService
     }
 
     /**
-     * Accepts a FileChunkQuestion record and generates questions if needed.
+     * Generates questions of one format for a chunk, once.
+     *
+     * Returns the chunk only when questions of that format exist afterwards, so
+     * callers can trust a truthy result; false means nothing usable was produced.
+     * A per-chunk lock stops two requests from inserting the same set twice, and
+     * the rows go in as one transaction so a failure never leaves a partial set.
+     *
      * @param FileChunkQuestion $chunkRecord
      * @param string $format 'objective' or 'theory'
      * @param bool $generateQuestions
      * @param int|null $quizId The quiz ID to bind generated questions to
-     * @return FileChunkQuestion
+     * @return FileChunkQuestion|false
      */
     public function generateQuestionsForChunkRecord(FileChunkQuestion $chunkRecord, string $format = 'objective', bool $generateQuestions = true, ?int $quizId = null)
     {
-        if (!$generateQuestions || !$chunkRecord) {
+        if (!$generateQuestions) {
             return $chunkRecord;
         }
+
         $format = strtolower($format);
+        if (!in_array($format, ['objective', 'theory'], true)) {
+            Log::error("generateQuestionsForChunkRecord: unsupported format '{$format}'");
+            return false;
+        }
 
         try {
-            // Check for existing questions for this chunk
-            $hasObjective = ObjectiveQuestion::where('file_chunk_question_id', $chunkRecord->id)->exists();
-            $hasTheory = TheoryQuestion::where('file_chunk_question_id', $chunkRecord->id)->exists();
-
-            // Obtain the file model from the chunk record
-            $fileModel = $chunkRecord->file_type::find($chunkRecord->file_id);
-            $chunkSize = $chunkRecord->stop_position - $chunkRecord->start_position;
-
-            // If file model not found, skip question generation
-            if (!$fileModel) {
-                return $chunkRecord;
-            }
-
-            // Only generate if missing (no questions for this chunk at all)
-            if ($format === 'objective' && !$hasObjective) {
-                $chunkText = $this->chunkReader->readChunk($fileModel, $chunkSize, $chunkRecord->start_position);
-                if (!$chunkText) {
-                    return $chunkRecord;
-                }
-                $questions = $this->aiService->generateObjectiveQuestionsFromText($chunkText);
-                // log  questions
-                Log::info("Generated objective questions for chunk ID {$chunkRecord->id}", ['count' => count($questions)]);
-                foreach ($questions as $q) {
-                    ObjectiveQuestion::create([
-                        'file_chunk_question_id' => $chunkRecord->id,
-                        'question' => $q['question'],
-                        'answer' => $q['answer'],
-                        'options' => $q['options'],
-                    ]);
-                }
-            } elseif ($format === 'theory' && !$hasTheory) {
-                $chunkText = $this->chunkReader->readChunk($fileModel, $chunkSize, $chunkRecord->start_position);
-                if (!$chunkText) {
-                    return $chunkRecord;
-                }
-                $questions = $this->aiService->generateTheoryQuestionsFromText($chunkText);
-                foreach ($questions as $q) {
-                    TheoryQuestion::create([
-                        'file_chunk_question_id' => $chunkRecord->id,
-                        'question' => $q['question'],
-                        'answer' => $q['answer'],
-                    ]);
-                }
-            }
-        } catch (\Exception $e) {
+            return Cache::lock("chunk-questions:{$chunkRecord->id}:{$format}", self::LOCK_SECONDS)
+                ->block(self::LOCK_WAIT_SECONDS, fn () => $this->generateLocked($chunkRecord, $format));
+        } catch (LockTimeoutException $e) {
+            Log::warning("Gave up waiting for another generation of chunk {$chunkRecord->id} ({$format})");
+            return false;
+        } catch (\Throwable $e) {
+            // Throwable, not Exception: a malformed AI reply can raise a TypeError.
             Log::error("Error at generateQuestionsForChunkRecord: " . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * @return FileChunkQuestion|false
+     */
+    private function generateLocked(FileChunkQuestion $chunkRecord, string $format)
+    {
+        $questionModel = $format === 'objective' ? ObjectiveQuestion::class : TheoryQuestion::class;
+
+        // Re-checked under the lock: another request may have finished while we waited.
+        if ($questionModel::where('file_chunk_question_id', $chunkRecord->id)->exists()) {
+            return $chunkRecord;
+        }
+
+        $fileModel = $chunkRecord->file_type::find($chunkRecord->file_id);
+        if (!$fileModel) {
+            Log::warning("Chunk {$chunkRecord->id}: source file no longer exists");
+            return false;
+        }
+
+        $chunkText = $this->chunkReader->readRange(
+            $fileModel,
+            $chunkRecord->start_position,
+            $chunkRecord->stop_position - $chunkRecord->start_position
+        );
+        if ($chunkText === null || trim($chunkText) === '') {
+            Log::warning("Chunk {$chunkRecord->id}: no readable text in range");
+            return false;
+        }
+
+        $questions = $format === 'objective'
+            ? $this->aiService->generateObjectiveQuestionsFromText($chunkText)
+            : $this->aiService->generateTheoryQuestionsFromText($chunkText);
+
+        if ($questions === []) {
+            Log::warning("Chunk {$chunkRecord->id}: AI returned no usable {$format} questions");
+            return false;
+        }
+
+        DB::transaction(function () use ($questions, $questionModel, $chunkRecord, $format): void {
+            foreach ($questions as $q) {
+                $row = [
+                    'file_chunk_question_id' => $chunkRecord->id,
+                    'question' => $q['question'],
+                    'answer' => $q['answer'],
+                ];
+                if ($format === 'objective') {
+                    $row['options'] = $q['options'];
+                }
+                $questionModel::create($row);
+            }
+        });
+        Log::info("Generated {$format} questions for chunk ID {$chunkRecord->id}", ['count' => count($questions)]);
+
         return $chunkRecord;
     }
 
@@ -186,7 +224,7 @@ class ChunkQuestionGeneratorService
                 $fileModel->save();
             }
             return $chunks;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error("Error generating chunks for file: " . $e->getMessage());
             return [];
         }

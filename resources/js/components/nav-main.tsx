@@ -6,14 +6,14 @@ export function NavMain({ items = [] }: { items: NavItem[] }) {
     const page = usePage();
     return (
         <SidebarGroup className="px-2 py-0">
-            <SidebarGroupLabel>Platform</SidebarGroupLabel>
+            <SidebarGroupLabel>Study</SidebarGroupLabel>
             <SidebarMenu>
                 {items.map((item) => (
                     <SidebarMenuItem key={item.title}>
                         <SidebarMenuButton  
                             asChild isActive={item.href === page.url}
                             tooltip={{ children: item.title }}
-                            className="data-[active=true]:border-l-4 data-[active=true]:border-blue-400 data-[active=true]:bg-blue-50 data-[active=true]:rounded-none"
+                            className="data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold"
                         >
                             <Link href={item.href} >
                                 {item.icon && <item.icon />}

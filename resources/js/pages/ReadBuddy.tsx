@@ -1,46 +1,43 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Head, Link, usePage } from '@inertiajs/react';
+import { useState, useEffect, useCallback } from 'react';
+import { Head, Link } from '@inertiajs/react';
 import AppLayout from '@/layouts/app-layout';
 import PDFReader from '@/components/pdf/PDFReader';
-import { Card, CardContent } from '@/components/ui/card';
-import { FileText, BookOpen, ChevronLeft, Loader2, Folder, Play, Share2 } from 'lucide-react';
+import { FileText, BookOpen, ChevronLeft, Loader2, Play } from 'lucide-react';
 import FileStatusDisplay from '@/components/common/FileStatusDisplay';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 
-// --- TYPES ---
-
-/**
- * Represents a document in the user's library.
- */
 interface File {
     id: number;
     file_type: string;
     hash: string;
     original_name: string;
     stored_pdf_file_path?: string;
-    fileChunkQuestions: any[];
+    fileChunkQuestions: unknown[];
     module_id?: number;
     module_name?: string;
 }
 
+interface ModuleInfo {
+    module_id: number | null;
+    module_name: string | null;
+}
+
+// Models arrive as 'App\\Models\\PDF'; the endpoints want the short name.
+const shortType = (fileType: string) => (fileType || '').split('\\').pop() || '';
+
 /**
- * ReadBuddy Component: The main dashboard for the PDF library.
- * Allows users to browse their uploaded documents and launch the reader.
+ * Library of the user's PDFs, with an in-page reader.
+ * Only PDFs are listed because the reader renders PDFs.
  */
 export default function ReadBuddy() {
-    // --- STATE ---
     const [files, setFiles] = useState<File[]>([]);
     const [selectedFile, setSelectedFile] = useState<File | undefined>();
     const [errorMessage, setErrorMessage] = useState('');
     const [isFetchingFiles, setIsFetchingFiles] = useState(true);
+    const [openingId, setOpeningId] = useState<number | null>(null);
     const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
-    const [moduleInfo, setModuleInfo] = useState<Record<string, { module_id: number | null; module_name: string | null }>>({});
+    const [moduleInfo, setModuleInfo] = useState<Record<string, ModuleInfo>>({});
 
-    /**
-     * fetchFiles: Retrieves the list of all documents from the server.
-     * Only PDF files are shown in Read Buddy.
-     */
     const fetchFiles = useCallback(async () => {
         setIsFetchingFiles(true);
         setErrorMessage('');
@@ -51,45 +48,30 @@ export default function ReadBuddy() {
                 credentials: 'include',
             });
 
-            if (!response.ok) throw new Error('Failed to reach the library server.');
+            if (!response.ok) throw new Error('Could not reach the library. Please try again.');
 
             const data = await response.json();
-            const allFiles: File[] = [];
-
-            /** Helper to flatten PDF file objects from the server response */
-            const addFiles = (arr: any[], type: string) => {
-                arr.forEach(f => allFiles.push({
-                    ...f,
-                    file_type: f.file_type || type,
-                }));
-            };
-
-            // Only PDF files are supported in Read Buddy
-            addFiles(data.pdfs || [], 'PDF');
-
-            setFiles(allFiles);
-        } catch (err: any) {
-            console.error('Library Load Error:', err);
-            setErrorMessage(err.message || 'Unable to load documents. Please try again.');
+            const pdfs: File[] = (data.pdfs || []).map((f: File) => ({ ...f, file_type: f.file_type || 'PDF' }));
+            setFiles(pdfs);
+        } catch (err) {
+            console.error('Library load error:', err);
+            setErrorMessage(err instanceof Error ? err.message : 'Unable to load documents. Please try again.');
         } finally {
             setIsFetchingFiles(false);
         }
     }, []);
 
-    // Initial load
     useEffect(() => {
         fetchFiles();
     }, [fetchFiles]);
 
-    // --- HANDLERS ---
-
-    /** Launches the reader view for a specific document */
     const handleFileSelect = useCallback(async (file: File) => {
         setErrorMessage('');
+        setOpeningId(file.id);
+        const type = encodeURIComponent(shortType(file.file_type));
 
-        // Fetch signed URL for the PDF
         try {
-            const urlResponse = await fetch(`/file/${file.id}/signed-url?file_type=${encodeURIComponent(((file.file_type || '').split('\\').pop() || ''))}`, {
+            const urlResponse = await fetch(`/file/${file.id}/signed-url?file_type=${type}`, {
                 headers: { 'Accept': 'application/json' },
                 credentials: 'include',
             });
@@ -97,14 +79,16 @@ export default function ReadBuddy() {
             if (urlResponse.ok) {
                 const urlData = await urlResponse.json();
                 setSignedUrls(prev => ({ ...prev, [file.id]: urlData.url }));
+            } else {
+                setErrorMessage('Could not open that document.');
             }
         } catch (err) {
             console.error('Failed to get signed URL:', err);
+            setErrorMessage('Could not open that document.');
         }
 
-        // Fetch module info for the file
         try {
-            const modResponse = await fetch(`/file/${file.id}/module?file_type=${encodeURIComponent(((file.file_type || '').split('\\').pop() || ''))}`, {
+            const modResponse = await fetch(`/file/${file.id}/module?file_type=${type}`, {
                 headers: { 'Accept': 'application/json' },
                 credentials: 'include',
             });
@@ -123,15 +107,14 @@ export default function ReadBuddy() {
             console.error('Failed to get module info:', err);
         }
 
+        setOpeningId(null);
         setSelectedFile(file);
     }, []);
 
-    /** Closes the reader and returns to the library list */
     const handleBackToLibrary = useCallback(() => {
         setSelectedFile(undefined);
     }, []);
 
-    /** Creates a quiz from the selected document's chunks */
     const handleCreateQuizFromDocument = useCallback(() => {
         if (!selectedFile) return;
 
@@ -142,153 +125,96 @@ export default function ReadBuddy() {
         window.location.href = `/file/show?${params.toString()}`;
     }, [selectedFile, moduleInfo]);
 
-    // --- MEMOIZED UI BLOCKS ---
-
-    /**
-     * Memoizing the file grid prevent re-calculating the entire list
-     * unless the files array or loading state actually changes.
-     */
-    const fileGrid = useMemo(() => (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            <FileStatusDisplay
-                isLoading={isFetchingFiles}
-                hasFiles={files && files.length > 0}
-                loadingMessage="Opening your vault..."
-                emptyMessage="Your library is empty."
-                emptyIcon={BookOpen}
-                emptyCallToAction={
-                    <Link href="/file/upload"  className="text-[10px] font-black uppercase tracking-widest text-primary hover:text-blue-700 transition-colors mt-2 block">Upload a file</Link>
-                }
-                statusCardClassName="col-span-full py-20 rounded-[2rem]"
-            >
-                {files.map((file) => {
-                    const module = moduleInfo[file.id];
-                    return (
-                        <Card
-                            key={`${file.file_type}-${file.id}`}
-                            className="cursor-pointer border-slate-200 hover:border-primary hover:shadow-lg transition-all group overflow-hidden rounded-[1.5rem] animate-in fade-in slide-in-from-bottom-2 duration-300"
-                            onClick={() => handleFileSelect(file)}
-                        >
-                            <div className="h-2 w-full bg-slate-100 group-hover:bg-primary transition-colors"></div>
-                            <CardContent className="p-6 flex flex-col gap-4">
-                                <div className="w-12 h-12 bg-blue-50 text-primary rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform">
-                                    <FileText className="w-6 h-6" />
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <h3 className="font-bold text-slate-800 truncate text-lg" title={file.original_name}>
-                                        {file.original_name || 'Unnamed Document'}
-                                    </h3>
-                                    <div className="flex items-center gap-2 mt-2">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
-                                        <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                                            {(file.file_type || '').split('\\').pop()}
-                                        </span>
-                                        {module?.module_name && (
-                                            <Badge variant="outline" className="text-xs">
-                                                {module.module_name}
-                                            </Badge>
-                                        )}
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    );
-                })}
-            </FileStatusDisplay>
-        </div>
-    ), [files, isFetchingFiles, handleFileSelect, moduleInfo]);
-
     return (
         <AppLayout breadcrumbs={[{ title: 'Read Buddy', href: '/read-buddy' }]}>
-            <Head title={selectedFile ? `Reading: ${selectedFile.original_name}` : "Read Buddy"} />
-            
-            <div className="flex flex-col h-[calc(100vh-65px)] w-full font-sans">
-                {/* ERROR BANNER */}
+            <Head title={selectedFile ? `Reading: ${selectedFile.original_name}` : 'Read Buddy'} />
+
+            <div className="flex h-[calc(100dvh-65px)] w-full flex-col">
                 {errorMessage && (
-                    <div className="p-4 bg-red-50 text-red-700 border-b border-red-200 text-center font-bold text-sm w-full shrink-0 animate-in slide-in-from-top duration-300">
+                    <p className="margin-rule shrink-0 border-b bg-card py-3 pl-6 font-medium text-destructive" role="alert">
                         {errorMessage}
-                    </div>
+                    </p>
                 )}
 
                 {!selectedFile ? (
-                    // --- LIBRARY VIEW ---
-                    <div className="max-w-7xl mx-auto p-8 space-y-8 w-full overflow-y-auto custom-scrollbar animate-in fade-in duration-500">
-                        <header className="flex flex-col gap-2 mb-8">
-                            <div className="flex items-center gap-3">
-                                <div className="bg-primary text-white p-3 rounded-xl shadow-lg">
-                                    <BookOpen className="w-8 h-8" />
-                                </div>
-                                <div>
-                                    <h1 className="text-3xl font-black text-slate-800 tracking-tight">Library</h1>
-                                    <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">Select a document to begin your session</p>
-                                </div>
-                            </div>
+                    <div className="mx-auto w-full max-w-4xl space-y-6 overflow-y-auto px-4 py-6 sm:space-y-8 sm:p-8">
+                        <header className="space-y-1">
+                            <h1 className="text-2xl font-bold sm:text-3xl">Library</h1>
+                            <p className="text-muted-foreground">Open a PDF to read it, or turn it into a quiz.</p>
                         </header>
 
-                        {fileGrid}
+                        <FileStatusDisplay
+                            isLoading={isFetchingFiles}
+                            hasFiles={files.length > 0}
+                            loadingMessage="Loading your library"
+                            emptyMessage="Your library is empty."
+                            emptyIcon={BookOpen}
+                            emptyCallToAction={
+                                <Link href="/file/upload" className="inline-block font-medium text-primary underline underline-offset-4">
+                                    Upload your first document
+                                </Link>
+                            }
+                            statusCardClassName="py-12"
+                        >
+                            <ul className="divide-y border-y">
+                                {files.map((file) => {
+                                    const moduleName = moduleInfo[file.id]?.module_name;
+                                    const opening = openingId === file.id;
+                                    return (
+                                        <li key={`${file.file_type}-${file.id}`}>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleFileSelect(file)}
+                                                disabled={openingId !== null}
+                                                className="flex min-h-16 w-full items-center gap-3 py-3 pr-2 pl-2 text-left sm:gap-4 sm:pl-3 transition-colors duration-150 hover:bg-accent/60 focus-visible:bg-accent/60 disabled:opacity-60"
+                                            >
+                                                {opening ? (
+                                                    <Loader2 className="size-5 shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
+                                                ) : (
+                                                    <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                                )}
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="block truncate font-medium">{file.original_name || 'Unnamed document'}</span>
+                                                    <span className="block text-sm text-muted-foreground">
+                                                        {shortType(file.file_type).toUpperCase()}
+                                                        {moduleName ? ` · ${moduleName}` : ''}
+                                                    </span>
+                                                </span>
+                                                <span className="shrink-0 text-sm font-medium text-primary">{opening ? 'Opening' : 'Read'}</span>
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </FileStatusDisplay>
                     </div>
                 ) : (
-                    // --- READER VIEW ---
-                    <div className="flex flex-col flex-1 h-full w-full animate-in fade-in duration-300">
-                        {/* Session Header */}
-                        <div className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between shrink-0 shadow-sm z-10">
-                            <div className="flex items-center gap-4 min-w-0">
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
-                                    onClick={handleBackToLibrary}
-                                    className="text-slate-600 hover:text-primary font-bold text-xs rounded-xl border-slate-200 hover:border-primary shadow-sm"
-                                >
-                                    <ChevronLeft className="w-4 h-4 mr-1" /> Back to Library
+                    <div className="flex h-full w-full flex-1 flex-col">
+                        <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-background px-3 py-2 sm:gap-4 sm:px-6 sm:py-3">
+                            <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+                                <Button variant="outline" size="sm" className="min-h-11 shrink-0 sm:min-h-0" onClick={handleBackToLibrary} aria-label="Back to library">
+                                    <ChevronLeft aria-hidden="true" /> <span className="hidden sm:inline">Library</span>
                                 </Button>
-                                <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
-                                <div className="flex items-center gap-3 min-w-0 bg-blue-50/50 px-4 py-1.5 rounded-lg border border-blue-100 hidden sm:flex">
-                                    <FileText className="w-4 h-4 text-primary shrink-0" />
-                                    <span className="font-bold text-slate-700 truncate text-sm">
-                                        {selectedFile.original_name}
-                                    </span>
+                                <div className="min-w-0">
+                                    <p className="truncate font-medium">{selectedFile.original_name}</p>
                                     {moduleInfo[selectedFile.id]?.module_name && (
-                                        <div className="flex items-center gap-1 ml-2">
-                                            <Folder className="w-3 h-3 text-slate-400 shrink-0" />
-                                            <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest">
-                                                {moduleInfo[selectedFile.id].module_name}
-                                            </span>
-                                        </div>
+                                        <p className="truncate text-sm text-muted-foreground">{moduleInfo[selectedFile.id].module_name}</p>
                                     )}
                                 </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                                <Button 
-                                    variant="outline" 
-                                    size="sm"
-                                    onClick={handleCreateQuizFromDocument}
-                                    className="text-slate-600 hover:text-primary font-bold text-xs rounded-xl border-slate-200 hover:border-primary shadow-sm"
-                                >
-                                    <Play className="w-3 h-3 mr-1" />
-                                    Create Quiz
-                                </Button>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm"
-                                    className="text-slate-600 hover:text-primary font-bold text-xs rounded-xl border-slate-200 hover:border-primary shadow-sm"
-                                >
-                                    <Share2 className="w-3 h-3 mr-1" />
-                                    Share
-                                </Button>
-                            </div>
+                            <Button size="sm" className="min-h-11 shrink-0 sm:min-h-0" onClick={handleCreateQuizFromDocument}>
+                                <Play aria-hidden="true" /> Create quiz
+                            </Button>
                         </div>
-                        
-                        {/* PDF Container */}
-                        <div className="flex-1 w-full relative overflow-hidden bg-slate-50/30">
+
+                        <div className="relative flex-1 overflow-hidden bg-muted/30">
                             {signedUrls[selectedFile.id] ? (
-                                <PDFReader 
-                                    src={signedUrls[selectedFile.id]} 
-                                    pdfKey={selectedFile.id.toString()} 
-                                />
+                                <PDFReader src={signedUrls[selectedFile.id]} pdfKey={selectedFile.id.toString()} />
                             ) : (
-                                <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-8 text-center bg-white">
-                                    <BookOpen className="w-16 h-16 text-slate-200 mb-4" />
-                                    <p className="text-lg font-medium text-slate-500">Loading document...</p>
+                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-8 text-center">
+                                    <BookOpen className="size-6 text-muted-foreground" aria-hidden="true" />
+                                    <p className="text-muted-foreground">This document could not be loaded.</p>
+                                    <Button variant="outline" size="sm" onClick={() => handleFileSelect(selectedFile)}>Try again</Button>
                                 </div>
                             )}
                         </div>

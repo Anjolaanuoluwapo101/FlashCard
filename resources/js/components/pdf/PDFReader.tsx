@@ -147,7 +147,7 @@ const Toast = ({ message, type, onClose }: { message: string, type: 'success' | 
     }, [onClose]);
 
     return (
-        <div className={`fixed bottom-8 left-1/2 -translate-x-1/2 z-[9999] px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 animate-in slide-in-from-bottom-10 fade-in duration-300 ${type === 'success' ? 'bg-lime-50 border border-lime-200 text-lime-700' : 'bg-slate-800 border border-slate-900 text-white'}`}>
+        <div className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-[9999] max-w-[calc(100vw-2rem)] px-5 py-3 rounded-full shadow-2xl flex items-center gap-3 animate-in slide-in-from-bottom-10 fade-in duration-300 ${type === 'success' ? 'bg-lime-50 border border-lime-200 text-lime-700' : 'bg-slate-800 border border-slate-900 text-white'}`}>
             {type === 'success' ? <CheckCircle2 className="w-5 h-5 text-lime-600" /> : <XCircle className="w-5 h-5 text-slate-300" />}
             <span className="font-bold text-sm">{message}</span>
         </div>
@@ -343,7 +343,7 @@ function PDFViewer({
 
             return (
                 <div
-                    className="absolute z-[1000] bg-white border border-slate-200 p-4 rounded-xl shadow-2xl flex flex-col gap-3 min-w-[280px] max-w-[320px] animate-in fade-in zoom-in duration-200"
+                    className="absolute z-[1000] bg-white border border-slate-200 p-4 rounded-xl shadow-2xl flex flex-col gap-3 min-w-[260px] max-w-[min(320px,calc(100vw-2rem))] animate-in fade-in zoom-in duration-200"
                     style={{
                         left: `${props.selectionRegion.left}%`,
                         top: `${props.selectionRegion.top + props.selectionRegion.height}%`,
@@ -760,7 +760,7 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
 
     return (
         <div className="relative flex w-full h-full bg-slate-50 overflow-hidden font-sans">
-            <main className="flex-1 flex flex-col min-w-0 p-4 box-border relative">
+            <main className="flex-1 flex flex-col min-w-0 p-2 sm:p-4 box-border relative">
                 
                 {/* --- COMPONENT: EXPANDABLE SIDEBAR (COLOR PICKER) --- */}
                 <div className={`absolute top-1/2 left-0 -translate-y-1/2 z-[100] transition-all duration-300 ease-in-out flex items-center ${isHighlighterExpanded ? 'translate-x-0' : '-translate-x-[calc(100%-32px)]'}`}>
@@ -782,7 +782,7 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                                             <TooltipTrigger asChild>
                                                 <button
                                                     onClick={() => isPenMode ? setActivePenColor(color.value) : setActiveHighlighterColor(color.value)}
-                                                    className={`w-8 h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95 flex items-center justify-center ${
+                                                    className={`w-10 h-10 sm:w-8 sm:h-8 rounded-full border-2 transition-all hover:scale-110 active:scale-95 flex items-center justify-center ${
                                                         activeColor === color.value ? 'border-primary shadow-md ring-2 ring-primary/20' : 'border-transparent'
                                                     }`}
                                                     style={{ backgroundColor: color.value.replace('0.4', '1') }}
@@ -837,19 +837,19 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                     />
 
                     {/* --- COMPONENT: FLOATING QUICK ACTION BAR --- */}
-                    <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 p-2.5 bg-white/95 backdrop-blur-xl border border-slate-200 rounded-full shadow-[0_20px_50px_-12px_rgba(0,0,0,0.15)] animate-in slide-in-from-bottom-5 duration-500">
+                    <div className="absolute bottom-20 sm:bottom-8 left-1/2 -translate-x-1/2 z-50 flex max-w-[calc(100%-1rem)] items-center gap-1 sm:gap-2 overflow-x-auto p-2 sm:p-2.5 bg-white/95 backdrop-blur-xl border border-slate-200 rounded-full shadow-[0_20px_50px_-12px_rgba(0,0,0,0.15)] animate-in slide-in-from-bottom-5 duration-500">
                         {/* TOOL SWITCHER */}
                         <div className="flex bg-slate-100/80 p-1 rounded-full mr-1">
                             <button 
                                 onClick={() => setIsPenMode(false)}
-                                className={`w-8 h-8 flex items-center justify-center rounded-full transition-all ${!isPenMode ? 'bg-white shadow-sm text-primary scale-110' : 'text-slate-400 hover:text-slate-600'}`}
+                                className={`w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center rounded-full transition-all ${!isPenMode ? 'bg-white shadow-sm text-primary scale-110' : 'text-slate-400 hover:text-slate-600'}`}
                                 title="Highlighter Mode"
                             >
                                 <Highlighter className="w-4 h-4" />
                             </button>
                             <button 
                                 onClick={() => setIsPenMode(true)}
-                                className={`w-8 h-8 flex items-center justify-center rounded-full transition-all ${isPenMode ? 'bg-white shadow-sm text-primary scale-110' : 'text-slate-400 hover:text-slate-600'}`}
+                                className={`w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center rounded-full transition-all ${isPenMode ? 'bg-white shadow-sm text-primary scale-110' : 'text-slate-400 hover:text-slate-600'}`}
                                 title="Pen/Drawing Mode"
                             >
                                 <PenTool className="w-4 h-4" />
@@ -861,14 +861,14 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                         {/* UNDO / REDO / CLEAR */}
                         <button 
                             onClick={() => isPenMode ? setUndoTrigger(p => p + 1) : handleHighlighterUndo()}
-                            className="w-8 h-8 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-blue-50 rounded-full transition-all active:scale-90"
+                            className="w-10 h-10 sm:w-8 sm:h-8 shrink-0 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-blue-50 rounded-full transition-all active:scale-90"
                             title={isPenMode ? "Undo Drawing Stroke" : "Undo Highlight"}
                         >
                             <Undo2 className="w-4 h-4" />
                         </button>
                         <button 
                             onClick={() => isPenMode ? setRedoTrigger(p => p + 1) : handleHighlighterRedo()}
-                            className="w-8 h-8 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-blue-50 rounded-full transition-all active:scale-90"
+                            className="w-10 h-10 sm:w-8 sm:h-8 shrink-0 flex items-center justify-center text-slate-500 hover:text-primary hover:bg-blue-50 rounded-full transition-all active:scale-90"
                             title={isPenMode ? "Redo Drawing Stroke" : "Redo Highlight"}
                         >
                             <Redo2 className="w-4 h-4" />
@@ -881,7 +881,7 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                                     setToast({ message: 'Highlight removal via sidebar.', type: 'info' });
                                 }
                             }}
-                            className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors"
+                            className="w-10 h-10 sm:w-8 sm:h-8 shrink-0 flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors"
                             title="Clear Tool"
                         >
                             <RotateCcw className="w-4 h-4" />
@@ -893,7 +893,7 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                         <div className="flex items-center gap-3 px-2">
                             {isPenMode && (
                                 <div className="flex items-center gap-2 group animate-in fade-in slide-in-from-right-2 duration-300">
-                                    <span className="text-[9px] font-black uppercase text-slate-400">Size</span>
+                                    <span className="hidden sm:inline text-[9px] font-black uppercase text-slate-400">Size</span>
                                     <input 
                                         type="range" 
                                         min="1" max="20" 
@@ -919,13 +919,13 @@ export default function PDFReader({ src, pdfKey }: PDFReaderProps) {
                 <SheetTrigger asChild>
                     <Button
                         size="lg"
-                        className="absolute bottom-8 right-8 h-14 rounded-full px-6 shadow-2xl bg-primary hover:bg-primary/90 text-white font-bold animate-in zoom-in duration-500"
+                        aria-label="Reflections and AI" className="absolute bottom-4 right-4 sm:bottom-8 sm:right-8 h-14 rounded-full px-4 sm:px-6 shadow-2xl bg-primary hover:bg-primary/90 text-white font-bold animate-in zoom-in duration-500"
                     >
-                        <NotebookPen className="w-5 h-5 mr-2" />
-                        Reflections & AI
+                        <NotebookPen className="w-5 h-5 sm:mr-2" />
+                        <span className="hidden sm:inline">Reflections & AI</span>
                     </Button>
                 </SheetTrigger>
-                <SheetContent side="right" className="w-[400px] sm:w-[540px] flex flex-col h-full bg-white p-0 border-l border-slate-200 shadow-2xl">
+                <SheetContent side="right" className="w-full max-w-full sm:w-[540px] sm:max-w-[540px] flex flex-col h-full bg-white p-0 border-l border-slate-200 shadow-2xl">
                     <SheetHeader className="p-6 border-b border-slate-100 bg-slate-50/30">
                         <SheetTitle className="text-xl font-black text-slate-800 tracking-tight">Reading Hub</SheetTitle>
                     </SheetHeader>

@@ -2,11 +2,20 @@
 
 namespace App\Services;
 
+use App\Exceptions\AiProviderException;
 use App\Interfaces\AIServiceInterface;
+use App\Models\UserAiModelSetting;
+use Closure;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 
 class FallbackAIService implements AIServiceInterface
 {
+    private const MAX_ATTEMPTS_PER_PROVIDER = 2;
+    private const DEFAULT_RETRY_DELAY_MS = 1000;
+    private const MICROS_PER_MILLI = 1000;
+
     /**
      * Priority order of providers for fallback.
      */
@@ -23,57 +32,116 @@ class FallbackAIService implements AIServiceInterface
         'openai' => ChatGPT::class,
     ];
 
-    /**
-     * Resolve the best available AI service for the current user.
-     *
-     * 1. Use the config default
-     * 2. If that fails, try the priority chain
-     */
-    protected function resolveService(): AIServiceInterface
+    public function __construct(private int $retryDelayMs = self::DEFAULT_RETRY_DELAY_MS)
     {
-        // 1. Config default provider
-        $defaultProvider = config('ai.default', 'groq');
-        if (isset($this->serviceMap[$defaultProvider])) {
-            $serviceClass = $this->serviceMap[$defaultProvider];
-            try {
-                return new $serviceClass();
-            } catch (\Exception $e) {
-                Log::warning("Failed to initialize default AI provider {$defaultProvider}: " . $e->getMessage());
-            }
-        }
-
-        // 2. Priority chain - try each provider until one works
-        foreach ($this->priority as $provider) {
-            if (!isset($this->serviceMap[$provider])) {
-                continue;
-            }
-            $serviceClass = $this->serviceMap[$provider];
-            try {
-                return new $serviceClass();
-            } catch (\Exception $e) {
-                Log::warning("Failed to initialize AI provider {$provider}: " . $e->getMessage());
-                continue;
-            }
-        }
-
-        throw new \RuntimeException('No AI provider is available. Please configure an API key in Settings.');
     }
 
-    public function prompt(string $prompt): string
+    /**
+     * Services to try in order: the signed-in user's own provider and key, the configured
+     * default, then the rest of the priority chain. Built lazily so a missing key only costs
+     * a skipped candidate.
+     *
+     * @return array<string, Closure(): AIServiceInterface>
+     */
+    protected function candidates(): array
     {
-        $service = $this->resolveService();
-        return $service->prompt($prompt);
+        $candidates = [];
+
+        if ($user = $this->userService()) {
+            $candidates['user:' . $user['provider']] = $user['make'];
+        }
+
+        $order = array_unique([config('ai.default', 'groq'), ...$this->priority]);
+        foreach ($order as $provider) {
+            if (isset($this->serviceMap[$provider])) {
+                $class = $this->serviceMap[$provider];
+                $candidates[$provider] = fn (): AIServiceInterface => new $class();
+            }
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * @return array{provider: string, make: Closure(): AIServiceInterface}|null
+     */
+    private function userService(): ?array
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return null;
+        }
+
+        $setting = UserAiModelSetting::with('aiModel')
+            ->where('user_id', $user->id)
+            ->where('is_active', true)
+            ->first();
+        $provider = $setting?->aiModel?->provider();
+        $key = $setting?->api_key;
+        if (!$provider || !$key || !isset($this->serviceMap[$provider])) {
+            return null;
+        }
+
+        $class = $this->serviceMap[$provider];
+
+        return ['provider' => $provider, 'make' => fn (): AIServiceInterface => new $class($key)];
+    }
+
+    /**
+     * Run a call against each candidate until one succeeds. Transient failures (429, 5xx,
+     * timeouts) get one more attempt on the same provider; anything else moves on.
+     */
+    private function run(Closure $call): mixed
+    {
+        $lastError = null;
+
+        foreach ($this->candidates() as $label => $make) {
+            try {
+                $service = $make();
+            } catch (\Throwable $e) {
+                Log::warning("AI provider {$label} unavailable: " . $e->getMessage());
+                continue;
+            }
+
+            for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS_PER_PROVIDER; $attempt++) {
+                try {
+                    return $call($service);
+                } catch (\Throwable $e) {
+                    $lastError = $e;
+                    Log::warning("AI provider {$label} failed (attempt {$attempt}): " . $e->getMessage());
+                    if (!$this->isTransient($e) || $attempt === self::MAX_ATTEMPTS_PER_PROVIDER) {
+                        break;
+                    }
+                    usleep($this->retryDelayMs * self::MICROS_PER_MILLI * $attempt);
+                }
+            }
+        }
+
+        throw new \RuntimeException(
+            $lastError ? 'All AI providers failed. Please try again shortly.' : 'No AI provider is available. Please configure an API key in Settings.',
+            0,
+            $lastError
+        );
+    }
+
+    private function isTransient(\Throwable $e): bool
+    {
+        return $e instanceof ConnectionException
+            || ($e instanceof AiProviderException && $e->isRetryable());
+    }
+
+    public function prompt(string $prompt, array $options = []): string
+    {
+        return $this->run(fn (AIServiceInterface $s) => $s->prompt($prompt, $options));
     }
 
     public function generateTheoryQuestionsFromText(string $text): array
     {
-        $service = $this->resolveService();
-        return $service->generateTheoryQuestionsFromText($text);
+        return $this->run(fn (AIServiceInterface $s) => $s->generateTheoryQuestionsFromText($text));
     }
 
     public function generateObjectiveQuestionsFromText(string $text): array
     {
-        $service = $this->resolveService();
-        return $service->generateObjectiveQuestionsFromText($text);
+        return $this->run(fn (AIServiceInterface $s) => $s->generateObjectiveQuestionsFromText($text));
     }
 }

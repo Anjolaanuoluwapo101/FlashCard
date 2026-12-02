@@ -2,7 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 use Tighten\Ziggy\Ziggy;
@@ -18,6 +18,8 @@ class HandleInertiaRequests extends Middleware
      * @var string
      */
     protected $rootView = 'app';
+
+    private const AI_MODELS_CACHE_SECONDS = 600;
 
     /**
      * Determines the current asset version.
@@ -38,13 +40,10 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
-        [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
-
         $user = $request->user();
         return [
             ...parent::share($request),
             'name' => config('app.name'),
-            'quote' => ['message' => trim($message), 'author' => trim($author)],
             'auth' => [
                 'user' => $request->user(),
             ],
@@ -53,8 +52,21 @@ class HandleInertiaRequests extends Middleware
                 'location' => $request->url(),
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
-            'aiModels' => \App\Models\AiModel::all(),
-            'userAiModelSettings' => $user ? $user->aiModelSettings()->with('aiModel')->get() : [],
+            // Only models with a backend are offered, and the saved key is reduced to a has_key flag.
+            // The model list barely changes, so it is cached instead of queried on every page visit.
+            'aiModels' => fn () => Cache::remember('shared:ai_models', self::AI_MODELS_CACHE_SECONDS, fn () => \App\Models\AiModel::all()
+                ->filter(fn ($m) => $m->provider())
+                ->map(fn ($m) => ['id' => $m->id, 'name' => $m->name, 'required_params' => $m->paramKeys()])
+                ->values()
+                ->all()),
+            'userAiModelSettings' => fn () => $user
+                ? $user->aiModelSettings()->get()->map(fn ($s) => [
+                    'ai_model_id' => $s->ai_model_id,
+                    'is_active' => $s->is_active,
+                    'has_key' => !empty($s->api_key),
+                    'params' => $s->params ?? [],
+                ])->values()
+                : [],
         ];
     }
 }

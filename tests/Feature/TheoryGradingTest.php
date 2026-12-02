@@ -23,7 +23,7 @@ class TheoryGradingTest extends TestCase
             public function __construct(private string $reply, private TheoryGradingTest $test) {}
             public function generateTheoryQuestionsFromText(string $text): array { return []; }
             public function generateObjectiveQuestionsFromText(string $text): array { return []; }
-            public function prompt(string $prompt): string { $this->test->capture($prompt); return $this->reply; }
+            public function prompt(string $prompt, array $options = []): string { $this->test->capture($prompt); return $this->reply; }
         };
 
         $question = TheoryQuestion::factory()->create();

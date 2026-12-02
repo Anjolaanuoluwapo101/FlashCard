@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Laravel'),
+    'name' => env('APP_NAME', 'FlashCard'),
 
     /*
     |--------------------------------------------------------------------------
@@ -124,6 +124,9 @@ return [
     ],
 
     'chunk_max_size' => env('CHUNK_MAX_SIZE', 2800),
+
+    // Smallest chunk worth sending to the AI; shorter pieces merge into their neighbour.
+    'chunk_min_size' => env('CHUNK_MIN_SIZE', 400),
     'max_files_per_upload' => env('MAX_FILES_PER_UPLOAD', 2),
     'max_file_size_mb' => env('MAX_FILE_SIZE_MB', 5),
 

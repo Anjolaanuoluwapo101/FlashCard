@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { router, Link } from '@inertiajs/react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Play, Settings, Eye, Trash2, Calendar, Clock, Layers, Loader2, Lock, History as HistoryIcon, AlertCircle } from 'lucide-react';
+import { Play, Settings, Eye, Trash2, Calendar, Clock, Loader2, Lock, History as HistoryIcon, AlertCircle } from 'lucide-react';
 import { csrfHeaders } from '@/lib/csrf';
 
 interface quiz {
@@ -97,7 +95,7 @@ export default function QuizzesList() {
           const { value, done } = await reader.read();
           if (done) break;
           buffer += new TextDecoder().decode(value);
-          let lines = buffer.split('\n');
+          const lines = buffer.split('\n');
           buffer = lines.pop() || '';
 
           for (const line of lines) {
@@ -116,11 +114,15 @@ export default function QuizzesList() {
                 setDoneMap((prev) => ({ ...prev, [quiz.link_id]: true }));
                 setGeneratingQuizLinkId(null);
               }
-            } catch (e) {}
+            } catch (parseError) {
+              // A partial or non-JSON line in the stream is expected; skip it.
+              console.debug('Skipped unparsable stream line', parseError);
+            }
           }
         }
-      } catch (err: any) {
-        setErrorMap((prev) => ({ ...prev, [quiz.link_id]: 'Error: ' + (err?.message || 'Unknown error') }));
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'Unknown error';
+        setErrorMap((prev) => ({ ...prev, [quiz.link_id]: 'Error: ' + reason }));
         setGeneratingQuizLinkId(null);
       }
     })();
@@ -135,231 +137,139 @@ export default function QuizzesList() {
     router.get(`/quiz/attempt/${quiz.link_id}`);
   };
 
+  const handleDelete = (target: quiz) => {
+    if (!confirm('Delete this quiz? This cannot be undone.')) return;
+    fetch(route('quiz.delete', { id: target.id }), {
+      method: 'DELETE',
+      headers: { ...csrfHeaders() },
+      credentials: 'include',
+    })
+      .then((response) => response.json())
+      .then((data) => {
+        if (data.success) {
+          setQuizzes((prev) => prev.filter((q) => q.id !== target.id));
+        } else {
+          setError('Could not delete that quiz. Please try again.');
+        }
+      })
+      .catch(() => setError('Could not delete that quiz. Please try again.'));
+  };
+
   if (loading) {
     return (
-        <div className="flex flex-col items-center justify-center p-12 space-y-4">
-            <Loader2 className="w-8 h-8 text-primary animate-spin" />
-            <p className="text-slate-500 font-medium">Loading your quizzes...</p>
-        </div>
+      <p className="flex items-center gap-2 py-8 text-muted-foreground" role="status">
+        <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" /> Loading your quizzes
+      </p>
     );
   }
 
-  if (error) {
+  if (error && quizzes.length === 0) {
     return (
-        <div className="p-8 bg-red-50 border border-red-100 rounded-2xl text-center">
-            <p className="text-red-600 font-bold">{error}</p>
-        </div>
+      <p className="margin-rule py-3 pl-4 font-medium text-destructive" role="alert">{error}</p>
+    );
+  }
+
+  if (quizzes.length === 0) {
+    return (
+      <div className="rounded border border-dashed p-8">
+        <p className="font-medium">No quizzes yet.</p>
+        <p className="text-muted-foreground">Pick documents and sections above, then create your first one.</p>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {quizzes.map((quiz) => (
-          <Card key={quiz.id} className={`border-slate-200 shadow-sm hover:shadow-md transition-all flex flex-col overflow-hidden group ${quiz.availability_status !== 'active' && !quiz.is_attempted ? 'opacity-75' : ''}`}>
-            <CardHeader className="bg-slate-50/50 border-b border-slate-100 pb-4">
-              <div className="flex justify-between items-start">
-                <div className="flex gap-2">
-                    <Badge variant="outline" className="bg-blue-50 text-primary border-blue-100 font-bold uppercase text-[10px] tracking-widest px-2 py-0.5">
-                    {quiz.question_format || 'Standard'}
-                    </Badge>
-                    
-                    {quiz.is_attempted && (
-                        <Badge className="bg-lime-600 text-white font-bold uppercase text-[10px] tracking-widest px-2 py-0.5">
-                            Completed
-                        </Badge>
+    <div className="space-y-4">
+      {error && <p className="text-sm font-medium text-destructive" role="alert">{error}</p>}
+      <ul className="divide-y border-y">
+        {quizzes.map((quiz) => {
+          const inactive = quiz.availability_status !== 'active' && !quiz.is_attempted;
+          const progress = progressMap[quiz.link_id] ?? [];
+          const generating = generatingQuizLinkId === quiz.link_id;
+          return (
+            <li key={quiz.id} className="space-y-3 py-4">
+              <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h3 className="flex items-center gap-2 text-lg font-semibold">
+                    <span className="truncate">{quiz.title}</span>
+                    {quiz.requires_passcode && <Lock className="size-4 shrink-0 text-muted-foreground" aria-label="Passcode required" />}
+                  </h3>
+                  {quiz.description && <p className="line-clamp-2 text-muted-foreground">{quiz.description}</p>}
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground tabular-nums">
+                    <span className="capitalize">{quiz.question_format || 'Standard'}</span>
+                    <span className="flex items-center gap-1"><Clock className="size-3.5" aria-hidden="true" />{quiz.time_limit ? `${quiz.time_limit} min` : 'No time limit'}</span>
+                    <span className="flex items-center gap-1"><Calendar className="size-3.5" aria-hidden="true" />{new Date(quiz.created_at).toLocaleDateString()}</span>
+                    {quiz.is_attempted && <span className="font-semibold text-foreground">Completed</span>}
+                    {quiz.availability_status === 'scheduled' && quiz.start_time && (
+                      <span className="font-semibold text-foreground">Opens {new Date(quiz.start_time).toLocaleString()}</span>
                     )}
-
-                    {quiz.availability_status === 'scheduled' && (
-                        <Badge className="bg-amber-500 text-white font-bold uppercase text-[10px] tracking-widest px-2 py-0.5">
-                            Scheduled
-                        </Badge>
-                    )}
-
                     {quiz.availability_status === 'expired' && !quiz.is_attempted && (
-                        <Badge className="bg-red-500 text-white font-bold uppercase text-[10px] tracking-widest px-2 py-0.5">
-                            Expired
-                        </Badge>
+                      <span className="flex items-center gap-1 font-semibold text-destructive">
+                        <AlertCircle className="size-3.5" aria-hidden="true" />
+                        Closed{quiz.end_time ? ` ${new Date(quiz.end_time).toLocaleString()}` : ''}
+                      </span>
                     )}
-                </div>
-                <p className="text-[10px] font-bold text-slate-400 flex items-center gap-1">
-                  <Calendar className="w-3 h-3" />
-                  {new Date(quiz.created_at).toLocaleDateString()}
-                </p>
-              </div>
-              <CardTitle className="text-xl font-bold text-slate-800 mt-2 line-clamp-1 group-hover:text-primary transition-colors flex items-center gap-2">
-                {quiz.title}
-                {quiz.requires_passcode && <Lock className="w-3.5 h-3.5 text-slate-400" />}
-              </CardTitle>
-              {quiz.description && (
-                  <CardDescription className="line-clamp-1 text-slate-500">{quiz.description}</CardDescription>
-              )}
-            </CardHeader>
-            
-            <CardContent className="p-6 flex-1">
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center gap-4 text-xs font-bold text-slate-500">
-                    <div className="flex items-center gap-1.5">
-                        <Clock className="w-4 h-4 text-slate-400" />
-                        {quiz.time_limit ? `${quiz.time_limit} mins` : 'No limit'}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                        <Layers className="w-4 h-4 text-slate-400" />
-                        ID: {quiz.link_id.substring(0, 8)}...
-                    </div>
+                  </p>
                 </div>
 
-                {quiz.availability_status === 'scheduled' && quiz.start_time && (
-                    <div className="flex items-center gap-2 text-[10px] font-black text-amber-600 uppercase bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-100">
-                        <Calendar className="w-3 h-3" />
-                        Opens: {new Date(quiz.start_time).toLocaleString()}
-                    </div>
-                )}
-
-                {quiz.availability_status === 'expired' && quiz.end_time && !quiz.is_attempted && (
-                    <div className="flex items-center gap-2 text-[10px] font-black text-red-600 uppercase bg-red-50 px-3 py-1.5 rounded-lg border border-red-100">
-                        <AlertCircle className="w-3 h-3" />
-                        Closed: {new Date(quiz.end_time).toLocaleString()}
-                    </div>
-                )}
+                <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+                  {quiz.is_attempted ? (
+                    <Button asChild className="min-h-11 flex-1 sm:min-h-0 sm:flex-none">
+                      <Link href={`/attempts/${quiz.attempt_id}`}><HistoryIcon aria-hidden="true" /> View results</Link>
+                    </Button>
+                  ) : (
+                    <Button className="min-h-11 flex-1 sm:min-h-0 sm:flex-none" onClick={() => handleOpenQuiz(quiz)} disabled={inactive}>
+                      {quiz.availability_status === 'scheduled' ? 'Scheduled' : quiz.availability_status === 'expired' ? 'Expired' : (
+                        <><Play aria-hidden="true" /> {quiz.has_draft ? 'Resume' : 'Start'}</>
+                      )}
+                    </Button>
+                  )}
+                  <Button variant="outline" className="min-h-11 flex-1 sm:min-h-0 sm:flex-none" onClick={() => handleGenerate(quiz)} disabled={!!generatingQuizLinkId}>
+                    {generating ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Settings aria-hidden="true" />} Generate
+                  </Button>
+                  <Button variant="ghost" size="icon" className="size-11 sm:size-9" onClick={() => handleViewMeta(quiz)} aria-label={`Details for ${quiz.title}`}>
+                    <Eye aria-hidden="true" />
+                  </Button>
+                  <Button variant="ghost" size="icon" onClick={() => handleDelete(quiz)} aria-label={`Delete ${quiz.title}`} className="size-11 hover:text-destructive sm:size-9">
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </div>
               </div>
 
-              {/* Progress UI */}
-              {progressMap[quiz.link_id] && progressMap[quiz.link_id].length > 0 && (
-                <div className="mt-4 p-3 bg-blue-50 rounded-lg border border-blue-100 animate-in fade-in slide-in-from-top-1">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-bold text-primary uppercase">Generation Progress</span>
-                    {doneMap[quiz.link_id] && <Badge className="bg-lime-600 text-white text-[8px] h-4">Complete</Badge>}
+              {progress.length > 0 && (
+                <div className="space-y-1" role="status">
+                  <p className="text-sm text-muted-foreground tabular-nums">
+                    {doneMap[quiz.link_id] ? 'Questions ready' : `Generating questions: ${progress.length} of ${progress[0].total}`}
+                  </p>
+                  <div className="h-1.5 w-full rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={progress[0].total} aria-valuenow={progress.length}>
+                    <div className="h-1.5 rounded-full bg-primary transition-[width] duration-300" style={{ width: `${(progress.length / progress[0].total) * 100}%` }} />
                   </div>
-                  <div className="w-full bg-blue-100 rounded-full h-1.5 mb-2">
-                      <div 
-                        className="bg-primary h-1.5 rounded-full transition-all duration-500" 
-                        style={{ width: `${(progressMap[quiz.link_id].length / progressMap[quiz.link_id][0].total) * 100}%` }}
-                      />
-                  </div>
-                  {errorMap[quiz.link_id] && <p className="text-[10px] text-red-500 font-bold">{errorMap[quiz.link_id]}</p>}
+                  {errorMap[quiz.link_id] && <p className="text-sm font-medium text-destructive">{errorMap[quiz.link_id]}</p>}
                 </div>
               )}
-            </CardContent>
-
-            <CardFooter className="p-4 bg-slate-50/30 border-t border-slate-100 flex flex-wrap gap-2">
-              {quiz.is_attempted ? (
-                <Button 
-                    asChild
-                    className="flex-1 bg-lime-600 hover:bg-lime-700 text-white font-bold h-9 text-xs shadow-lg shadow-lime-100"
-                >
-                    <Link href={`/attempts/${quiz.attempt_id}`} >
-                        <HistoryIcon className="w-3.5 h-3.5 mr-1.5" /> View Results
-                    </Link>
-                </Button>
-              ) : (
-                <Button 
-                    onClick={() => handleOpenQuiz(quiz)}
-                    disabled={quiz.availability_status !== 'active'}
-                    className={`flex-1 font-bold h-9 text-xs transition-all ${
-                        quiz.has_draft 
-                        ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-amber-100' 
-                        : 'bg-primary hover:bg-primary/90 text-white shadow-blue-100'
-                    } ${quiz.availability_status !== 'active' ? 'opacity-50 grayscale' : 'shadow-lg'}`}
-                >
-                    {quiz.availability_status === 'scheduled' ? (
-                        <>Scheduled</>
-                    ) : quiz.availability_status === 'expired' ? (
-                        <>Expired</>
-                    ) : quiz.has_draft ? (
-                        <><Play className="w-3.5 h-3.5 mr-1.5" /> Resume</>
-                    ) : (
-                        <><Play className="w-3.5 h-3.5 mr-1.5" /> Start</>
-                    )}
-                </Button>
+              {progress.length === 0 && errorMap[quiz.link_id] && (
+                <p className="text-sm font-medium text-destructive" role="alert">{errorMap[quiz.link_id]}</p>
               )}
-              
-              <Button 
-                variant="outline"
-                onClick={() => handleGenerate(quiz)}
-                disabled={!!generatingQuizLinkId}
-                className="flex-1 border-slate-200 text-slate-600 font-bold h-9 text-xs hover:bg-slate-100"
-              >
-                <Settings className="w-3.5 h-3.5 mr-1.5" /> Generate
-              </Button>
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                onClick={() => handleViewMeta(quiz)}
-                className="h-9 w-9 text-slate-400 hover:text-primary"
-              >
-                <Eye className="w-4 h-4" />
-              </Button>
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                onClick={() => {
-                  if (confirm('Are you sure you want to delete this quiz?')) {
-                    fetch(route('quiz.delete', { id: quiz.id }), {
-                      method: 'DELETE',
-                      headers: {
-                        ...csrfHeaders(),
-                      },
-                      credentials: 'include',
-                    })
-                    .then((response) => response.json())
-                    .then((data) => {
-                      if (data.success) {
-                        setQuizzes(quizzes.filter((q) => q.id !== quiz.id));
-                      } else {
-                        alert('Failed to delete quiz.');
-                      }
-                    });
-                  }
-                }}
-                className="h-9 w-9 text-slate-400 hover:text-red-500"
-              >
-                <Trash2 className="w-4 h-4" />
-              </Button>
-            </CardFooter>
-          </Card>
-        ))}
-      </div>
+            </li>
+          );
+        })}
+      </ul>
 
-      {/* Metadata Modal */}
       {metaModalOpen && selectedQuiz && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-6">
-          <Card className="w-full max-w-md shadow-2xl animate-in zoom-in-95 duration-200">
-            <CardHeader className="border-b border-slate-100">
-              <CardTitle className="text-xl font-bold text-slate-800">Quiz Details</CardTitle>
-            </CardHeader>
-            <CardContent className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Title</p>
-                      <p className="text-sm font-bold text-slate-700">{selectedQuiz.title}</p>
-                  </div>
-                  <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Format</p>
-                      <p className="text-sm font-bold text-slate-700">{selectedQuiz.question_format || 'N/A'}</p>
-                  </div>
-                  <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Time Limit</p>
-                      <p className="text-sm font-bold text-slate-700">{selectedQuiz.time_limit ? `${selectedQuiz.time_limit} mins` : 'No limit'}</p>
-                  </div>
-                  <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Created On</p>
-                      <p className="text-sm font-bold text-slate-700">{new Date(selectedQuiz.created_at).toLocaleString()}</p>
-                  </div>
-              </div>
-              {selectedQuiz.description && (
-                <div className="space-y-1">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Description</p>
-                    <p className="text-sm text-slate-600">{selectedQuiz.description}</p>
-                </div>
-              )}
-            </CardContent>
-            <CardFooter className="bg-slate-50 p-4 border-t flex justify-end">
-              <Button onClick={() => setMetaModalOpen(false)} className="bg-slate-800 hover:bg-slate-900 text-white font-bold h-9">
-                Close
-              </Button>
-            </CardFooter>
-          </Card>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 sm:p-6" onClick={() => setMetaModalOpen(false)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="quiz-details-title" className="w-full max-h-[90dvh] max-w-md space-y-4 overflow-y-auto rounded border bg-card p-5 sm:p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 id="quiz-details-title" className="text-xl font-semibold">Quiz details</h3>
+            <dl className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2">
+              <div><dt className="text-sm text-muted-foreground">Title</dt><dd className="font-medium">{selectedQuiz.title}</dd></div>
+              <div><dt className="text-sm text-muted-foreground">Format</dt><dd className="font-medium capitalize">{selectedQuiz.question_format || 'N/A'}</dd></div>
+              <div><dt className="text-sm text-muted-foreground">Time limit</dt><dd className="font-medium tabular-nums">{selectedQuiz.time_limit ? `${selectedQuiz.time_limit} min` : 'No limit'}</dd></div>
+              <div><dt className="text-sm text-muted-foreground">Created</dt><dd className="font-medium tabular-nums">{new Date(selectedQuiz.created_at).toLocaleString()}</dd></div>
+            </dl>
+            {selectedQuiz.description && <p className="text-muted-foreground">{selectedQuiz.description}</p>}
+            <div className="flex justify-end">
+              <Button onClick={() => setMetaModalOpen(false)}>Close</Button>
+            </div>
+          </div>
         </div>
       )}
     </div>

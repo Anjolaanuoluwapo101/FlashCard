@@ -1,8 +1,7 @@
 <?php
 
-it('returns a redirect to login for unauthenticated users', function () {
-    $response = $this->get('/');
-
-    $response->assertStatus(302);
-    $response->assertRedirect('/login');
+it('shows the landing page to guests', function () {
+    $this->get('/')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->component('welcome'));
 });

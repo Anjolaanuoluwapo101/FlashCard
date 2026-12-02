@@ -15,6 +15,7 @@ use App\Models\PPT;
 use App\Models\PPTX;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -62,7 +63,9 @@ class ProfileController extends Controller
 
         $user = $request->user();
 
-        $this->deleteStoredFiles($user);
+        // Collected now but deleted only after the rows are gone, so a failure in between can't leave
+        // database records pointing at files that no longer exist.
+        $storedPaths = $this->storedPaths($user);
 
         // The chunk table's user FK is set-null and file_id is polymorphic, so chunks (and their
         // questions, which cascade) would otherwise be left behind with no owner.
@@ -76,22 +79,40 @@ class ProfileController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
+        $this->deleteStoredFiles($storedPaths);
+
         return redirect('/');
     }
 
     /**
      * Remove the user's uploaded and extracted files from storage; the DB rows cascade on user delete.
      */
-    private function deleteStoredFiles(User $user): void
+    private function storedPaths(User $user): array
     {
+        $paths = [];
         foreach (self::FILE_MODELS as $modelClass) {
-            $modelClass::where('user_id', $user->id)->get()->each(function ($file): void {
+            foreach ($modelClass::where('user_id', $user->id)->get() as $file) {
                 foreach (self::STORED_PATH_COLUMNS as $column) {
                     if (!empty($file->{$column})) {
-                        Storage::delete($file->{$column});
+                        $paths[] = $file->{$column};
                     }
                 }
-            });
+            }
+        }
+
+        return $paths;
+    }
+
+    /** @param list<string> $paths */
+    private function deleteStoredFiles(array $paths): void
+    {
+        foreach ($paths as $path) {
+            try {
+                Storage::delete($path);
+            } catch (\Throwable $e) {
+                // The account is already gone; a leftover file is logged for cleanup rather than failing the request.
+                Log::warning('Could not delete a stored file after account deletion', ['path' => $path, 'error' => $e->getMessage()]);
+            }
         }
     }
 }

@@ -4,14 +4,15 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import AppLayout from '@/layouts/app-layout';
 import { Head } from '@inertiajs/react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import {
   Play,
-  Clock,
+  Check,
   AlertTriangle,
   TrendingUp,
   Folder,
-  Activity,
+  Upload,
+  RotateCw,
 } from 'lucide-react';
 
 // --- TYPES ---
@@ -54,6 +55,69 @@ interface DashboardData {
   weak_areas: WeakArea[];
 }
 
+// --- CONSTANTS ---
+
+const MASTERED_PERCENT = 100;
+const MAX_WEAK_AREAS_SHOWN = 3;
+const SKELETON_MODULE_COUNT = 3;
+
+// --- HELPERS ---
+
+const formatDate = (value: string | null | undefined): string =>
+  value ? new Date(value).toLocaleDateString() : '—';
+
+const sumWeakQuestions = (areas: WeakArea[]): number =>
+  areas.reduce((sum, area) => sum + area.weak_question_count, 0);
+
+const pluralize = (count: number, singular: string, plural: string): string =>
+  count === 1 ? singular : plural;
+
+// Status is always conveyed by words (and an icon when mastered), never colour alone.
+function ModuleStatus({ percent }: { percent: number }) {
+  if (percent >= MASTERED_PERCENT) {
+    return (
+      <Badge variant="outline" className="border-success/50 text-success">
+        <Check aria-hidden="true" /> Mastered
+      </Badge>
+    );
+  }
+  if (percent > 0) {
+    return <Badge variant="outline">In progress</Badge>;
+  }
+  return (
+    <Badge variant="outline" className="text-muted-foreground">
+      Not started
+    </Badge>
+  );
+}
+
+function SectionHeading({ id, children, aside }: { id: string; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b pb-2">
+      <h2 id={id} className="flex items-center gap-2 text-xl font-semibold">
+        {children}
+      </h2>
+      {aside}
+    </div>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:p-6" aria-busy="true" aria-label="Loading dashboard">
+      <div className="space-y-2">
+        <div className="h-9 w-48 rounded bg-muted motion-safe:animate-pulse" />
+        <div className="h-5 w-80 max-w-full rounded bg-muted motion-safe:animate-pulse" />
+      </div>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: SKELETON_MODULE_COUNT }, (_, i) => (
+          <div key={i} className="h-56 rounded border bg-card motion-safe:animate-pulse" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // --- COMPONENT ---
 
 export default function Dashboard() {
@@ -61,6 +125,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
 
   const fetchDashboardData = async () => {
+    setLoading(true);
     try {
       const response = await fetch('/dashboard/data', {
         method: 'GET',
@@ -77,6 +142,7 @@ export default function Dashboard() {
       setData(result);
     } catch (error) {
       console.error('Error fetching dashboard:', error);
+      setData(null);
     } finally {
       setLoading(false);
     }
@@ -90,9 +156,7 @@ export default function Dashboard() {
     return (
       <AppLayout>
         <Head title="Dashboard" />
-        <div className="flex items-center justify-center h-64">
-          <div className="text-lg">Loading dashboard...</div>
-        </div>
+        <DashboardSkeleton />
       </AppLayout>
     );
   }
@@ -101,269 +165,222 @@ export default function Dashboard() {
     return (
       <AppLayout>
         <Head title="Dashboard" />
-        <div className="flex items-center justify-center h-64">
-          <div className="text-lg text-red-600">Failed to load dashboard data</div>
+        <div className="mx-auto flex h-64 max-w-md flex-col items-center justify-center gap-4 text-center" role="alert">
+          <p className="text-lg font-semibold">Your dashboard didn't load.</p>
+          <p className="text-sm text-muted-foreground">Check your connection and try again. Your progress is safe.</p>
+          <Button variant="outline" onClick={fetchDashboardData}>
+            <RotateCw aria-hidden="true" /> Try again
+          </Button>
         </div>
       </AppLayout>
     );
   }
 
+  const weakQuestionTotal = sumWeakQuestions(data.weak_areas);
+  const hiddenWeakAreas = data.weak_areas.length - MAX_WEAK_AREAS_SHOWN;
+  const masteredCount = data.modules.filter((m) => m.progress_percent >= MASTERED_PERCENT).length;
+
   return (
     <AppLayout>
       <Head title="Dashboard" />
-      <div className="max-w-7xl mx-auto p-6 space-y-8">
+      <div className="mx-auto max-w-7xl space-y-10 px-4 py-6 sm:p-6">
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold text-slate-800 tracking-tight">Dashboard</h1>
-            <p className="text-slate-500">
-              Your study command center — pick up where you left off.
-            </p>
+            <h1 className="text-2xl font-bold sm:text-3xl">Dashboard</h1>
+            <p className="text-muted-foreground">Pick up where you left off.</p>
           </div>
           <div className="flex gap-3">
-            <Link href="/mastery" className="border-2 border-slate-200 text-slate-700 hover:border-primary hover:text-primary font-bold px-6 py-3 rounded-xl shadow-sm transition-colors flex items-center gap-2">
-              <TrendingUp className="w-4 h-4" /> Mastery
-            </Link>
-            <Link href="/file/upload" className="bg-primary hover:bg-primary/90 text-white font-bold px-6 py-3 rounded-xl shadow-sm">
-              Upload New Files
-            </Link>
+            <Button asChild variant="outline">
+              <Link href="/mastery">
+                <TrendingUp aria-hidden="true" /> Mastery
+              </Link>
+            </Button>
+            {/* The resume block below owns the primary action when a draft exists. */}
+            <Button asChild variant={data.in_progress_draft ? 'outline' : 'default'}>
+              <Link href="/file/upload">
+                <Upload aria-hidden="true" /> Upload files
+              </Link>
+            </Button>
           </div>
         </div>
 
         {/* Resume In-Progress Quiz */}
         {data.in_progress_draft && (
-          <Card className="border-amber-200 bg-amber-50 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-lg font-bold text-amber-900 flex items-center gap-2">
-                <Clock className="w-5 h-5" />
-                Resume Your Quiz
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-bold text-slate-700">{data.in_progress_draft.title}</p>
-                  <p className="text-xs text-slate-500">You have an unfinished attempt — continue where you left off.</p>
-                </div>
-                <Button
-                  asChild
-                  className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-6 py-2.5 rounded-lg shadow-md"
-                >
-                  <Link href={`/quiz/attempt/${data.in_progress_draft.link_id}`}>
-                    Resume Quiz <Play className="w-4 h-4 ml-2" />
-                  </Link>
-                </Button>
+          <section aria-labelledby="resume-heading" className="margin-rule rounded border bg-card py-5 pr-5 pl-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 id="resume-heading" className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
+                  Unfinished quiz
+                </h2>
+                <p className="mt-1 text-lg font-semibold">{data.in_progress_draft.title}</p>
               </div>
-            </CardContent>
-          </Card>
+              <Button asChild>
+                <Link href={`/quiz/attempt/${data.in_progress_draft.link_id}`}>
+                  Resume quiz <Play aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
+          </section>
         )}
 
         {/* Weak Areas */}
         {data.weak_areas.length > 0 && (
-          <Card className="border-red-200 bg-red-50 shadow-sm">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-lg font-bold text-red-900 flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5" />
-                Weak Areas — Review These First
-              </CardTitle>
-              <Badge className="bg-red-100 text-red-700 text-[10px] font-bold uppercase tracking-widest px-2 py-1">
-                {data.weak_areas.reduce((sum, w) => sum + w.weak_question_count, 0)} questions
-              </Badge>
-            </CardHeader>
-            <CardContent className="p-6">
-              <div className="space-y-3">
-                {data.weak_areas.slice(0, 3).map((area) => (
-                  <div key={area.module_id} className="flex items-center justify-between p-3 bg-white rounded-lg border border-slate-100">
-                    <div className="flex-1">
-                      <p className="text-sm font-bold text-slate-700">{area.module_name}</p>
-                      <p className="text-xs text-slate-500">{area.summary || 'General review'}</p>
-                    </div>
-                    <Badge className="bg-red-100 text-red-700 font-bold text-xs px-2 py-1">
-                      {area.weak_question_count} weak
-                    </Badge>
+          <section aria-labelledby="weak-heading" className="space-y-1">
+            <SectionHeading
+              id="weak-heading"
+              aside={
+                <span className="text-sm text-muted-foreground tabular-nums">
+                  {weakQuestionTotal} {pluralize(weakQuestionTotal, 'question', 'questions')} to review
+                </span>
+              }
+            >
+              <AlertTriangle className="size-5 text-warning" aria-hidden="true" /> Review these first
+            </SectionHeading>
+            <ul className="divide-y">
+              {data.weak_areas.slice(0, MAX_WEAK_AREAS_SHOWN).map((area) => (
+                <li key={area.module_id} className="flex items-center justify-between gap-4 py-3">
+                  <div className="min-w-0">
+                    <p className="font-medium">{area.module_name}</p>
+                    <p className="truncate text-sm text-muted-foreground">{area.summary || 'General review'}</p>
                   </div>
-                ))}
-                {data.weak_areas.length > 3 && (
-                  <div className="text-center pt-3">
-                    <Button variant="outline" size="sm" className="text-red-600 hover:bg-red-50 text-xs px-3 py-1.5">
-                      View All Weak Areas
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+                  <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+                    {area.weak_question_count} weak
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {hiddenWeakAreas > 0 && (
+              <p className="pt-2 text-sm text-muted-foreground">
+                and {hiddenWeakAreas} more {pluralize(hiddenWeakAreas, 'module', 'modules')}
+              </p>
+            )}
+          </section>
         )}
 
-        {/* Module Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {/* Modules */}
+        <section aria-labelledby="modules-heading" className="space-y-4">
+          <SectionHeading
+            id="modules-heading"
+            aside={
+              <span className="text-sm text-muted-foreground tabular-nums">
+                {masteredCount} of {data.modules.length} mastered
+              </span>
+            }
+          >
+            Modules
+          </SectionHeading>
+
           {data.modules.length === 0 ? (
-            <div className="col-span-3 bg-slate-50 rounded-2xl p-12 text-center border border-dashed border-slate-200">
-              <Folder className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-              <h3 className="text-lg font-bold text-slate-800 mb-2">No modules yet</h3>
-              <p className="text-slate-500 mb-4">Create your first module to organize your study materials.</p>
-              <Button asChild className="bg-primary hover:bg-primary/90 text-white">
-                <Link href="/file/upload">Upload Your First File</Link>
+            <div className="flex flex-col items-start gap-3 rounded border border-dashed p-5 sm:p-8">
+              <Folder className="size-8 text-muted-foreground" aria-hidden="true" />
+              <h3 className="text-lg font-semibold">No modules yet</h3>
+              <p className="max-w-prose text-muted-foreground">
+                A module groups the documents for one subject. Upload a file and put it in a module to start.
+              </p>
+              <Button asChild>
+                <Link href="/file/upload">Upload your first file</Link>
               </Button>
             </div>
           ) : (
-            data.modules.map((module) => {
-              const isCompleted = module.progress_percent >= 100;
-              const isActive = module.progress_percent > 0 && module.progress_percent < 100;
-
-              return (
-                <Card key={module.id} className="border-slate-200 shadow-sm hover:shadow-md transition-all group hover:border-primary/50">
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
-                    <div className="flex-1">
-                      <CardTitle className="text-lg font-bold text-slate-800 group-hover:text-primary transition-colors">
-                        {module.name}
-                      </CardTitle>
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {data.modules.map((module) => (
+                <Card key={module.id} className="gap-4">
+                  <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+                    <div className="min-w-0 flex-1">
+                      <CardTitle className="text-lg font-semibold">{module.name}</CardTitle>
                       {module.description && (
-                        <CardDescription className="text-slate-500 text-sm line-clamp-1">{module.description}</CardDescription>
+                        <CardDescription className="line-clamp-1">{module.description}</CardDescription>
                       )}
                     </div>
-                    <Badge
-                      variant={isCompleted ? 'default' : isActive ? 'default' : 'outline'}
-                      className={`font-bold uppercase text-[10px] tracking-widest px-2.5 py-1 ${
-                        isCompleted ? 'bg-emerald-100 text-emerald-700 border-emerald-200' :
-                        isActive ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                        'bg-slate-100 text-slate-500 border-slate-200'
-                      }`}
-                    >
-                      {isCompleted ? 'Mastered' : isActive ? 'In Progress' : 'Not Started'}
-                    </Badge>
+                    <ModuleStatus percent={module.progress_percent} />
                   </CardHeader>
-                  <CardContent className="pt-0">
-                    {/* Progress Bar */}
-                    <div className="space-y-3 mb-4">
-                      <div className="flex items-center justify-between text-xs font-bold mb-1">
-                        <span className="text-slate-500">Mastery</span>
-                        <span className="text-slate-800">{module.progress_percent}%</span>
+                  <CardContent className="space-y-4">
+                    <div>
+                      <div className="mb-1 flex items-baseline justify-between text-sm">
+                        <span className="text-muted-foreground">Mastery</span>
+                        <span className="font-semibold tabular-nums">{module.progress_percent}%</span>
                       </div>
-                      <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-primary transition-all duration-500"
-                          style={{ width: `${module.progress_percent}%` }}
-                        ></div>
-                      </div>
-                    </div>
-
-                    {/* Module Stats */}
-                    <div className="grid grid-cols-2 gap-3 mb-4">
-                      <div className="bg-slate-50 rounded-lg p-3">
-                        <p className="text-[10px] font-bold uppercase text-slate-500">Files</p>
-                        <p className="text-sm font-bold text-slate-800">{module.file_count}</p>
-                      </div>
-                      <div className="bg-slate-50 rounded-lg p-3">
-                        <p className="text-[10px] font-bold uppercase text-slate-500">Last Studied</p>
-                        <p className="text-xs font-bold text-slate-800 truncate">
-                          {module.last_studied_at ? new Date(module.last_studied_at).toLocaleDateString() : '—'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Action Buttons */}
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <Button
-                        asChild
-                        className="w-full sm:flex-1 bg-primary hover:bg-primary/90 text-white font-bold text-xs h-11 px-4"
+                      <div
+                        className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                        role="progressbar"
+                        aria-label={`${module.name} mastery`}
+                        aria-valuenow={module.progress_percent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
                       >
-                        <Link href={`/study-buddy`}>
-                          <Play className="w-4 h-4 mr-2" /> Continue Studying
+                        <div className="h-full bg-primary" style={{ width: `${module.progress_percent}%` }} />
+                      </div>
+                    </div>
+
+                    <dl className="grid grid-cols-2 gap-4 border-y py-3 text-sm">
+                      <div>
+                        <dt className="text-muted-foreground">Files</dt>
+                        <dd className="font-semibold tabular-nums">{module.file_count}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Last studied</dt>
+                        <dd className="font-semibold tabular-nums">{formatDate(module.last_studied_at)}</dd>
+                      </div>
+                    </dl>
+
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <Button asChild className="sm:flex-1">
+                        <Link href="/study-buddy">
+                          <Play aria-hidden="true" /> Continue studying
                         </Link>
                       </Button>
-                      <Button
-                        asChild
-                        variant="outline"
-                        className="w-full sm:flex-1 border-slate-200 text-slate-600 font-bold text-xs h-11 px-4 hover:bg-slate-50"
-                      >
-                        <Link href={`/file/show`}>View Files</Link>
+                      <Button asChild variant="outline" className="sm:flex-1">
+                        <Link href="/file/show">View files</Link>
                       </Button>
                     </div>
                   </CardContent>
                 </Card>
-              );
-            })
+              ))}
+            </div>
           )}
-        </div>
+        </section>
 
         {/* Recent Attempts */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Recent Attempts Card */}
-          <Card className="border-slate-200 shadow-sm lg:col-span-2">
-            <CardHeader className="flex items-center justify-between space-y-0 pb-4">
-              <CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                <Activity className="w-5 h-5" />
-                Recent Attempts
-              </CardTitle>
-              {data.recent_attempts.length > 0 && (
-                <Button asChild variant="outline" size="sm" className="text-slate-600 hover:bg-slate-50 text-xs px-3 py-1.5">
-                  <Link href="/quiz/attempts">View All</Link>
+        <section aria-labelledby="attempts-heading" className="space-y-1">
+          <SectionHeading
+            id="attempts-heading"
+            aside={
+              data.recent_attempts.length > 0 ? (
+                <Button asChild variant="link" size="sm">
+                  <Link href="/quiz/attempts">View all</Link>
                 </Button>
-              )}
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="divide-y divide-slate-100">
-                {data.recent_attempts.length === 0 ? (
-                  <div className="p-8 text-center">
-                    <p className="text-slate-400 text-sm italic">No quiz attempts yet.</p>
-                  </div>
-                ) : (
-                  data.recent_attempts.map((attempt) => (
-                    <div key={attempt.id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
-                      <div className="flex-1">
-                        <Link href={`/attempts/${attempt.id}`} className="font-bold text-slate-700 hover:text-primary">
-                          {attempt.quiz_title}
-                        </Link>
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">
-                          {attempt.submitted_at ? new Date(attempt.submitted_at).toLocaleDateString() : 'In progress'}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                      <Badge
-                        variant={attempt.status === 'submitted' ? 'default' : 'outline'}
-                        className="font-bold uppercase text-[10px] tracking-widest px-2 py-1"
-                      >
-                          {attempt.status.charAt(0).toUpperCase() + attempt.status.slice(1)}
-                        </Badge>
-                        {attempt.total_score !== null && attempt.total_score !== undefined && (
-                          <div className="mt-1 text-xs font-bold text-slate-800">
-                            Score: {attempt.total_score}%
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </CardContent>
-          </Card>
+              ) : undefined
+            }
+          >
+            Recent attempts
+          </SectionHeading>
 
-          {/* Quick Stats */}
-          <Card className="border-slate-200 shadow-sm lg:col-span-1">
-            <CardHeader>
-              <CardTitle className="text-lg font-bold text-slate-800">Quick Stats</CardTitle>
-            </CardHeader>
-            <CardContent className="p-6 space-y-4">
-              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
-                <span className="text-slate-500 font-bold text-xs uppercase">Modules</span>
-                <span className="text-lg font-bold text-slate-800">{data.modules.length}</span>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
-                <span className="text-slate-500 font-bold text-xs uppercase">Mastered</span>
-                <span className="text-lg font-bold text-emerald-700">
-                  {data.modules.filter((m) => m.progress_percent >= 100).length}
-                </span>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
-                <span className="text-slate-500 font-bold text-xs uppercase">Weak Areas</span>
-                <span className="text-lg font-bold text-red-700">
-                  {data.weak_areas.reduce((sum, w) => sum + w.weak_question_count, 0)}
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+          {data.recent_attempts.length === 0 ? (
+            <p className="py-6 text-muted-foreground">No attempts yet. Finish a quiz and it will be listed here.</p>
+          ) : (
+            <ul className="divide-y">
+              {data.recent_attempts.map((attempt) => (
+                <li key={attempt.id} className="flex items-center justify-between gap-4 py-3">
+                  <div className="min-w-0">
+                    <Link href={`/attempts/${attempt.id}`} className="font-medium underline-offset-4 hover:underline">
+                      {attempt.quiz_title}
+                    </Link>
+                    <p className="text-sm text-muted-foreground tabular-nums">
+                      {attempt.submitted_at ? formatDate(attempt.submitted_at) : 'In progress'}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-sm text-muted-foreground capitalize">{attempt.status}</p>
+                    {attempt.total_score !== null && attempt.total_score !== undefined && (
+                      <p className="font-semibold tabular-nums">{attempt.total_score}%</p>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
     </AppLayout>
   );

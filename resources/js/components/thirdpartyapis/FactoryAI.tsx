@@ -26,22 +26,8 @@ export default function FactoryAI({ aiModelName, prompt, params: overrideParams,
     if (!Comp) return <div>AI component not found: {selectedModel.component_name}</div>;
     // Find the user's setting for this model
     const userAISetting = userAiModelSettings.find((s: any) => s.ai_model_id === selectedModel.id);
-    // Parse required_params as JSON string
-    let requiredParams: string[] = [];
-    try {
-        requiredParams = JSON.parse(selectedModel.required_params);
-    } catch {
-        requiredParams = [];
-    }
-    // Parse user params as JSON string
-    let userParams: Record<string, any> = {};
-    if (userAISetting) {
-        try {
-            userParams = userAISetting.params;
-        } catch {
-            userParams = {};
-        }
-    }
+    // Only non-secret params reach the browser; the saved API key stays on the server.
+    const userParams: Record<string, any> = userAISetting?.params ?? {};
     // Get params: use override if provided, else from userSetting
     let params: Record<string, any> = {};
     if (overrideParams) {

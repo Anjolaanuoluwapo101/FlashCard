@@ -3,9 +3,15 @@ import { Head, Link } from '@inertiajs/react';
 import AppLayout from '@/layouts/app-layout';
 import Questions from '@/components/questions/questions';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Lock, Clock, Timer } from 'lucide-react';
 import { csrfHeaders } from '@/lib/csrf';
+
+const LOW_TIME_SECONDS = 60;
+
+type MixedQuestion = ObjectiveQuestion | TheoryQuestion;
+const hasOptions = (q: MixedQuestion): q is ObjectiveQuestion => 'options' in q;
 
 interface ObjectiveQuestion {
   id: number;
@@ -129,7 +135,7 @@ export default function QuizAttempt({ linkId, passcode }: QuizAttemptProps) {
       } else {
         setMessage(data.message || 'Failed to load questions.');
       }
-    } catch (error) {
+    } catch {
       setMessage('Error loading questions.');
     }
     setLoading(false);
@@ -200,223 +206,218 @@ const handleSubmitQuiz = async (force: boolean = false) => {
       } else {
         setSubmitMessage(data.message || 'Submission failed.');
       }
-    } catch (error) {
+    } catch {
       setSubmitMessage('Error submitting quiz.');
     }
     setIsSubmitting(false);
   };
 
+  const attemptedPercent = totalQuestions > 0 ? Math.round((attempted / totalQuestions) * 100) : 0;
+  const pageProgressPercent = totalPages > 0 ? (page / totalPages) * 100 : 0;
+
   return (
     <AppLayout breadcrumbs={[{ title: 'Quiz Attempt', href: '#' }]}>
       <Head title="Quiz Attempt" />
-      
+
       {/* Time's Up Overlay */}
       {timeLeft !== null && timeLeft <= 0 && !isSubmitted && (
-        <div className="fixed inset-0 z-[100] bg-white/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-300">
-            <div className="bg-red-50 p-10 rounded-[3rem] border-2 border-red-100 shadow-2xl max-w-sm space-y-6">
-                <div className="mx-auto w-20 h-20 bg-red-100 rounded-full flex items-center justify-center animate-bounce">
-                    <Timer className="text-red-600 w-10 h-10" />
-                </div>
-                <div className="space-y-2">
-                    <h2 className="text-3xl font-black text-slate-800 tracking-tight">Time's Up!</h2>
-                    <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">Your attempt is being automatically submitted</p>
-                </div>
-                <Loader2 className="w-8 h-8 text-red-500 animate-spin mx-auto" />
-            </div>
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-background/95 p-6 text-center"
+          role="alert"
+        >
+          <div className="max-w-sm space-y-4 rounded border bg-card p-8">
+            <Timer className="mx-auto size-10 text-destructive" aria-hidden="true" />
+            <h2 className="text-2xl font-bold">Time's up</h2>
+            <p className="text-muted-foreground">Your answers are being submitted now.</p>
+            <Loader2 className="mx-auto size-6 motion-safe:animate-spin" aria-hidden="true" />
+          </div>
         </div>
       )}
 
-      <div className="max-w-4xl mx-auto p-8 space-y-8 animate-in fade-in duration-500">
-        
+      <div className="mx-auto max-w-4xl space-y-8 p-6 sm:p-8">
         {/* Quiz Header Info */}
         {quizData && (
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-slate-200 pb-8">
-                <div className="space-y-1">
-                    <h1 className="text-2xl font-black text-slate-800 tracking-tight">{quizData.title}</h1>
-                    <p className="text-sm text-slate-500 font-medium">{quizData.description}</p>
-                </div>
-                
-                <div className="flex items-center gap-4">
-                    {/* Floating Timer */}
-                    {timeLeft !== null && (
-                        <div className={`px-5 py-3 rounded-2xl border-2 flex items-center gap-3 shadow-xl transition-all duration-300 ${
-                            timeLeft < 60 ? 'bg-red-50 border-red-200 text-red-600 animate-pulse' : 
-                            timeLeft < 300 ? 'bg-amber-50 border-amber-200 text-amber-600' : 
-                            'bg-white border-slate-100 text-slate-700'
-                        }`}>
-                            <Clock className="w-5 h-5" />
-                            <div className="flex flex-col">
-                                <span className="text-[8px] font-black uppercase tracking-widest leading-none mb-1">Time Left</span>
-                                <span className="text-xl font-black leading-none tabular-nums font-mono">{formatTime(timeLeft)}</span>
-                            </div>
-                        </div>
-                    )}
-
-                    <div className="bg-white border-2 border-slate-100 px-5 py-3 rounded-2xl shadow-lg text-center min-w-[120px]">
-                        <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">Attempted</p>
-                        <p className="text-xl font-black text-primary leading-none">{Math.round((attempted / totalQuestions) * 100) || 0}%</p>
-                    </div>
-                </div>
+          <div className="flex flex-col justify-between gap-6 border-b pb-6 md:flex-row md:items-end">
+            <div className="space-y-1">
+              <h1 className="text-2xl font-bold">{quizData.title}</h1>
+              {quizData.description && <p className="max-w-prose text-muted-foreground">{quizData.description}</p>}
             </div>
+
+            <dl className="flex items-stretch gap-6">
+              {timeLeft !== null && (
+                <div
+                  role="timer"
+                  className={`border-l-2 pl-4 ${
+                    timeLeft < LOW_TIME_SECONDS ? 'border-destructive text-destructive' : 'border-border'
+                  }`}
+                >
+                  <dt className="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Clock className="size-4" aria-hidden="true" /> Time left
+                  </dt>
+                  <dd className="text-2xl font-semibold tabular-nums">{formatTime(timeLeft)}</dd>
+                  {timeLeft < LOW_TIME_SECONDS && <p className="text-sm font-medium">Under a minute</p>}
+                </div>
+              )}
+              <div className="border-l-2 border-border pl-4">
+                <dt className="text-sm text-muted-foreground">Answered</dt>
+                <dd className="text-2xl font-semibold tabular-nums">{attemptedPercent}%</dd>
+              </div>
+            </dl>
+          </div>
         )}
 
         {message && (
-            <div className="bg-red-50 border-2 border-red-100 p-6 rounded-[2rem] flex items-center gap-4 text-red-600 font-bold text-sm">
-                <AlertCircle className="w-6 h-6 flex-shrink-0" />
-                <span>{message}</span>
-            </div>
+          <div className="flex items-start gap-3 rounded border border-destructive/50 bg-card p-4" role="alert">
+            <AlertCircle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden="true" />
+            <p>{message}</p>
+          </div>
         )}
-        
+
         {submitMessage && (
-            <div className="bg-lime-50 border-2 border-lime-100 p-8 rounded-[2rem] flex flex-col items-center gap-4 text-lime-700 text-center animate-in zoom-in duration-500">
-                <div className="w-16 h-16 bg-lime-100 rounded-full flex items-center justify-center mb-2">
-                    <CheckCircle2 className="w-10 h-10" />
-                </div>
-                <div className="space-y-1">
-                    <h2 className="text-2xl font-black tracking-tight">Submission Successful</h2>
-                    <p className="text-sm font-bold uppercase tracking-widest text-lime-600 opacity-80">{submitMessage}</p>
-                </div>
-                <div className="pt-4">
-                    <Button variant="outline" className="border-lime-200 bg-white text-lime-700 font-black uppercase tracking-widest text-[10px] h-10 px-8 rounded-xl" asChild>
-                        <Link href="/quiz/attempts" >View Results History</Link>
-                    </Button>
-                </div>
+          <div className="margin-rule flex flex-col items-start gap-4 rounded border bg-card py-6 pr-6 pl-8" role="status">
+            <CheckCircle2 className="size-8 text-success" aria-hidden="true" />
+            <div className="space-y-1">
+              <h2 className="text-xl font-semibold">Quiz submitted</h2>
+              <p className="text-muted-foreground">{submitMessage}</p>
             </div>
+            <Button asChild>
+              <Link href="/quiz/attempts">View results history</Link>
+            </Button>
+          </div>
         )}
 
         {/* Passcode Input Form */}
         {passcodeRequired && !chunk && !isSubmitted && (
-          <Card className="border-slate-200 shadow-2xl rounded-[2.5rem] overflow-hidden bg-white ring-1 ring-slate-100">
-            <CardContent className="p-12 space-y-8 text-center">
-                <div className="mx-auto w-20 h-20 bg-blue-50 rounded-[2rem] flex items-center justify-center mb-4 rotate-3 shadow-lg shadow-blue-100">
-                    <Lock className="text-primary w-10 h-10" />
-                </div>
-                <div className="space-y-2">
-                    <h2 className="text-3xl font-black text-slate-800 tracking-tight">Access Restricted</h2>
-                    <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">Please enter the passcode provided by your instructor.</p>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-4 mx-auto">
-                    <input
-                        type="password"
-                        value={inputPasscode}
-                        onChange={(e) => setInputPasscode(e.target.value)}
-                        placeholder="••••••••"
-                        className="flex-1 px-6 py-4 border-2 border-slate-100 rounded-2xl focus:outline-none focus:ring-8 focus:ring-blue-50 focus:border-primary font-black tracking-[0.3em] text-center text-xl shadow-inner bg-slate-50/50"
-                        onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                            fetchPageQuestions(page);
-                        }
-                        }}
-                    />
-                    <Button
-                        onClick={() => fetchPageQuestions(page)}
-                        disabled={loading}
-                        className="bg-primary hover:bg-primary/90 text-white px-10 py-4 rounded-2xl font-black uppercase tracking-widest text-xs h-auto shadow-xl shadow-blue-200 transition-all active:scale-95"
-                    >
-                        {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Start Quiz'}
-                    </Button>
-                </div>
-            </CardContent>
-          </Card>
+          <form
+            className="mx-auto max-w-md space-y-5 rounded border bg-card p-8"
+            onSubmit={(e) => {
+              e.preventDefault();
+              fetchPageQuestions(page);
+            }}
+          >
+            <Lock className="size-8 text-muted-foreground" aria-hidden="true" />
+            <div className="space-y-1">
+              <h2 className="text-2xl font-bold">This quiz needs a passcode</h2>
+              <p className="text-muted-foreground">Your instructor should have given you one.</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="quiz-passcode">Passcode</Label>
+              <Input
+                id="quiz-passcode"
+                type="password"
+                autoComplete="off"
+                value={inputPasscode}
+                onChange={(e) => setInputPasscode(e.target.value)}
+                className="h-11"
+              />
+            </div>
+            <Button type="submit" size="lg" disabled={loading} className="w-full">
+              {loading ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : null}
+              {loading ? 'Checking' : 'Start quiz'}
+            </Button>
+          </form>
         )}
 
         {chunk && !isSubmitted && (
           <div className="space-y-10">
-            <div className="flex items-center justify-between px-2">
-                <div className="flex flex-col gap-1">
-                    <h2 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Section Progress: Page {page} of {totalPages}</h2>
-                    {chunk.summary && <p className="text-xs font-bold text-slate-600 leading-relaxed">{chunk.summary}</p>}
-                </div>
-                <div className="h-2 w-48 bg-slate-100 rounded-full overflow-hidden shadow-inner border border-slate-50">
-                    <div className="bg-primary h-full rounded-full transition-all duration-700 ease-out" style={{ width: `${(page / totalPages) * 100}%` }}></div>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase tabular-nums">
+                  Section {page} of {totalPages}
+                </h2>
+                {chunk.summary && <p className="max-w-prose text-sm">{chunk.summary}</p>}
+              </div>
+              <div
+                className="h-2 w-48 overflow-hidden rounded-full bg-muted"
+                role="progressbar"
+                aria-label="Quiz section progress"
+                aria-valuenow={page}
+                aria-valuemin={1}
+                aria-valuemax={totalPages}
+              >
+                <div className="h-full bg-primary" style={{ width: `${pageProgressPercent}%` }} />
+              </div>
             </div>
 
-            <Questions 
-                ObjectiveQuestions={chunk.format === 'theory' ? [] : (chunk.format === 'objective' ? (chunk.questions as ObjectiveQuestion[]) : (chunk.questions as any[]).filter(q => 'options' in q))}
-                TheoryQuestions={chunk.format === 'objective' ? [] : (chunk.format === 'theory' ? (chunk.questions as TheoryQuestion[]) : (chunk.questions as any[]).filter(q => !('options' in q)))}
-                page={page} 
-                totalQuestions={totalQuestions} 
-                hasNextPage={hasNextPage} 
-                hasPrevPage={hasPrevPage} 
-                fetchPageQuestions={fetchPageQuestions} 
-                quizData={quizData} 
-                loading={loading} 
-                onDraftSaving={() => setIsDraftSaving(true)}
-                onDraftSaved={() => setIsDraftSaving(false)}
+            <Questions
+              ObjectiveQuestions={chunk.format === 'theory' ? [] : (chunk.format === 'objective' ? (chunk.questions as ObjectiveQuestion[]) : (chunk.questions as MixedQuestion[]).filter(hasOptions))}
+              TheoryQuestions={chunk.format === 'objective' ? [] : (chunk.format === 'theory' ? (chunk.questions as TheoryQuestion[]) : (chunk.questions as MixedQuestion[]).filter((q): q is TheoryQuestion => !hasOptions(q)))}
+              quizData={quizData}
+              onDraftSaving={() => setIsDraftSaving(true)}
+              onDraftSaved={() => setIsDraftSaving(false)}
             />
 
             {/* Submit Quiz Section */}
-            <div className="pt-10 border-t-2 border-slate-100">
+            <div className="border-t pt-8">
               {showForceSubmitPrompt && (
-                <div className="bg-amber-50 border-2 border-amber-200 p-8 rounded-[2rem] mb-8 animate-in slide-in-from-top-6 shadow-xl shadow-amber-100/50">
-                  <div className="flex items-start gap-6">
-                    <div className="p-3 bg-amber-200 rounded-2xl shadow-md">
-                        <AlertCircle className="h-8 w-8 text-amber-700" />
+                <div className="margin-rule space-y-4 rounded border bg-card py-6 pr-6 pl-8" role="alertdialog" aria-labelledby="unfinished-heading">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="mt-1 size-5 shrink-0 text-warning" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <h3 id="unfinished-heading" className="text-xl font-semibold">You haven't answered everything</h3>
+                      <p className="max-w-prose text-muted-foreground">
+                        {warningMessage} Unanswered questions will be marked incorrect.
+                      </p>
                     </div>
-                    <div className="flex-1 space-y-6">
-                      <div className="space-y-1">
-                        <h3 className="text-xl font-black text-amber-900 tracking-tight">Unfinished Attempt</h3>
-                        <p className="text-amber-800 font-medium leading-relaxed">
-                            {warningMessage} Any unanswered questions will be marked as incorrect. Are you sure you want to finish now?
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-4">
-                        <Button
-                          variant="outline"
-                          onClick={() => {
-                            setShowForceSubmitPrompt(false);
-                            setWarningMessage('');
-                          }}
-                          className="bg-white text-slate-600 font-bold border-2 border-amber-200 h-12 px-8 rounded-xl hover:bg-amber-100 transition-colors"
-                        >
-                          Keep Working
-                        </Button>
-                        <Button
-                          onClick={() => handleSubmitQuiz(true)}
-                          disabled={isSubmitting}
-                          className="bg-amber-600 hover:bg-amber-700 text-white font-black uppercase tracking-widest text-[10px] h-12 px-8 rounded-xl shadow-lg shadow-amber-200 transition-all active:scale-95"
-                        >
-                          {isSubmitting ? 'Submitting...' : 'Yes, Submit Anyway'}
-                        </Button>
-                      </div>
-                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    {/* Safe path is the primary action; the irreversible one is demoted. */}
+                    <Button
+                      size="lg"
+                      onClick={() => {
+                        setShowForceSubmitPrompt(false);
+                        setWarningMessage('');
+                      }}
+                    >
+                      Keep working
+                    </Button>
+                    <Button
+                      size="lg"
+                      variant="outline"
+                      onClick={() => handleSubmitQuiz(true)}
+                      disabled={isSubmitting}
+                    >
+                      {isSubmitting ? 'Submitting' : 'Submit anyway'}
+                    </Button>
                   </div>
                 </div>
               )}
 
               {!showForceSubmitPrompt && (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-8">
-                    <div className="flex items-center gap-4 w-full sm:w-auto">
-                         <Button 
-                            variant="outline" 
-                            disabled={!hasPrevPage || loading}
-                            onClick={() => fetchPageQuestions(page - 1)}
-                            className="flex-1 sm:flex-none h-14 px-8 rounded-2xl border-2 border-slate-200 font-black uppercase tracking-widest text-[10px] text-slate-500 hover:bg-slate-50 transition-all active:scale-95"
-                        >
-                            <ChevronLeft className="w-4 h-4 mr-2" /> Previous
-                        </Button>
-                        <Button 
-                            variant="outline" 
-                            disabled={!hasNextPage || loading}
-                            onClick={() => fetchPageQuestions(page + 1)}
-                            className="flex-1 sm:flex-none h-14 px-8 rounded-2xl border-2 border-slate-200 font-black uppercase tracking-widest text-[10px] text-slate-500 hover:bg-slate-50 transition-all active:scale-95"
-                        >
-                            Next <ChevronRight className="w-4 h-4 ml-2" />
-                        </Button>
-                    </div>
-
+                <div className="flex flex-col items-stretch justify-between gap-4 sm:flex-row sm:items-center">
+                  <div className="flex gap-3">
                     <Button
-                        onClick={() => handleSubmitQuiz(false)}
-                        disabled={!canSubmit || isSubmitting || isDraftSaving || isSubmitted}
-                        className="w-full sm:w-auto h-14 px-12 rounded-2xl bg-lime-600 hover:bg-lime-700 text-white font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-lime-200 disabled:opacity-50 transition-all active:scale-95"
+                      size="lg"
+                      variant="outline"
+                      disabled={!hasPrevPage || loading}
+                      onClick={() => fetchPageQuestions(page - 1)}
+                      className="flex-1 sm:flex-none"
                     >
-                        {isSubmitting ? (
-                            <span className="flex items-center gap-3">
-                                <Loader2 className="w-5 h-5 animate-spin" /> Submitting...
-                            </span>
-                        ) : isDraftSaving ? 'Autosaving...' : 'Finalize & Submit Quiz'}
+                      <ChevronLeft aria-hidden="true" /> Previous
                     </Button>
+                    <Button
+                      size="lg"
+                      variant="outline"
+                      disabled={!hasNextPage || loading}
+                      onClick={() => fetchPageQuestions(page + 1)}
+                      className="flex-1 sm:flex-none"
+                    >
+                      Next <ChevronRight aria-hidden="true" />
+                    </Button>
+                  </div>
+
+                  <Button
+                    size="lg"
+                    onClick={() => handleSubmitQuiz(false)}
+                    disabled={!canSubmit || isSubmitting || isDraftSaving || isSubmitted}
+                    className="sm:min-w-48"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> Submitting
+                      </>
+                    ) : isDraftSaving ? 'Saving answers' : 'Submit quiz'}
+                  </Button>
                 </div>
               )}
             </div>

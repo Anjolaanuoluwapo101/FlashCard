@@ -23,6 +23,11 @@ use App\Models\QuestionDraft;
 
 class QuizController extends Controller
 {
+    private const DEFAULT_PER_PAGE = 5;
+    private const MAX_PER_PAGE = 50;
+    private const PROGRESS_SKIP_PAUSE_MICROS = 100000;
+    private const PROGRESS_STEP_PAUSE_MICROS = 300000;
+
     // Matches the grace already allowed for time-limited submissions.
     private const SUBMIT_GRACE_SECONDS = 30;
 
@@ -157,7 +162,7 @@ class QuizController extends Controller
         }
 
         $page = max(1, (int) $request->input('page', 1));
-        $perPage = (int) $request->input('per_page', 5);
+        $perPage = min(self::MAX_PER_PAGE, max(1, (int) $request->input('per_page', self::DEFAULT_PER_PAGE)));
         $offset = ($page - 1) * $perPage;
 
         // Fetch questions by chunk_ids
@@ -174,7 +179,8 @@ class QuizController extends Controller
                 ->whereIn('file_chunk_question_id', $chunkIds);
             $theoryQuery = TheoryQuestion::select('id', DB::raw("'theory' as type"), 'created_at')
                 ->whereIn('file_chunk_question_id', $chunkIds);
-            $unionQuery = $objectiveQuery->unionAll($theoryQuery)->orderBy('id');
+            // Ids overlap between the two tables, so order by type first to keep pages stable and gap-free.
+            $unionQuery = $objectiveQuery->unionAll($theoryQuery)->orderBy('type')->orderBy('id');
             $results = $unionQuery->skip($offset)->take($perPage)->get();
 
             $totalQuestions = ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds)->count()
@@ -186,9 +192,12 @@ class QuizController extends Controller
                 if ($row->type === 'objective') $objectiveIds[] = $row->id;
                 else $theoryIds[] = $row->id;
             }
-            $objectiveQuestions = ObjectiveQuestion::whereIn('id', $objectiveIds)->get();
-            $theoryQuestions = TheoryQuestion::whereIn('id', $theoryIds)->get();
-            $questionsPage = $objectiveQuestions->concat($theoryQuestions)->sortBy('id')->values();
+            $objectiveQuestions = ObjectiveQuestion::whereIn('id', $objectiveIds)->get()->keyBy('id');
+            $theoryQuestions = TheoryQuestion::whereIn('id', $theoryIds)->get()->keyBy('id');
+            $questionsPage = $results
+                ->map(fn ($row) => $row->type === 'objective' ? $objectiveQuestions->get($row->id) : $theoryQuestions->get($row->id))
+                ->filter()
+                ->values();
         }
 
         $hasNextPage = $offset + $perPage < $totalQuestions;
@@ -251,7 +260,8 @@ class QuizController extends Controller
         $attemptsByQuiz = QuizAttempt::where('user_id', $user->id)
             ->whereIn('quiz_id', $quizIds)
             ->where('status', 'submitted')
-            ->orderBy('id')
+            // Newest first, so retakes link to the latest attempt rather than the first one.
+            ->orderByDesc('id')
             ->get()
             ->unique('quiz_id')
             ->keyBy('quiz_id');
@@ -315,6 +325,8 @@ class QuizController extends Controller
         }
 
         return new StreamedResponse(function () use ($quiz, $chunkIds) {
+            // Generation can outlast PHP's execution limit on non-CLI servers.
+            set_time_limit(0);
             while (ob_get_level() > 0) {
                 ob_end_flush();
             }
@@ -322,94 +334,100 @@ class QuizController extends Controller
 
             $total = count($chunkIds);
             $processed = 0;
+            $failed = 0;
             $updates = [];
-            foreach ($chunkIds as $index => $chunkId) {
-                $chunk = FileChunkQuestion::find($chunkId);
-                if ($chunk) {
-                    $format = $quiz->question_format;
-                    if ($format === 'mixed') {
-                        $format = ($index % 2 === 0) ? 'objective' : 'theory';
-                    } else {
-                        $format = strtolower($format);
-                    }
-
-                    // Smart Generation: Skip if questions already exist for this chunk and format
-                    $questionsExist = false;
-                    if ($format === 'objective') {
-                        $questionsExist = ObjectiveQuestion::where('file_chunk_question_id', $chunkId)->exists();
-                    } elseif ($format === 'theory') {
-                        $questionsExist = TheoryQuestion::where('file_chunk_question_id', $chunkId)->exists();
-                    }
-
-                    if ($questionsExist) {
-                        $processed++;
-                        $update = [
-                            'processed' => $processed,
-                            'total' => $total,
-                            'chunk_id_just_processed' => $chunkId,
-                            'status' => 'skipped (already exists)',
-                            'timestamp' => time(),
-                        ];
-                        $quiz->generation_progress = json_encode($update);
-                        $quiz->save();
-                        $updates[] = $update;
-                        echo json_encode(['progress' => $updates]) . "\n";
-                        echo str_repeat(' ', 4096);
-                        flush();
-                        usleep(100000);
-                        continue;
-                    }
-
-                    // Generate questions for the chunk
-                    $response  = app(ChunkQuestionGeneratorService::class)
-                        ->generateQuestionsForChunkRecord($chunk, $format, true);
-                    if (!$response) {
-                        // Log the error and continue to the next chunk
-                        Log::error("Error generating questions for chunk ID $chunkId in quiz $quiz->id");
-                        $update = [
-                            'processed' => $processed + 1,
-                            'total' => $total,
-                            'chunk_id_just_processed' => $chunkId,
-                            'status' => 'error',
-                            'timestamp' => time(),
-                        ];
-                        $quiz->generation_progress = json_encode($update);
-                        $quiz->save();
-                        $updates[] = $update;
-                        // Send progress update with error status
-                        echo json_encode(['progress' => $updates]) . "\n";
-                        echo str_repeat(' ', 4096);
-                        flush();
-                        usleep(300000);
-                        $processed++;
-                        continue;
-                    }
-                }
-                $processed++;
+            $report = function (int $chunkId, string $status, int $pauseMicros) use ($quiz, $total, &$processed, &$failed, &$updates): void {
                 $update = [
                     'processed' => $processed,
                     'total' => $total,
+                    'failed' => $failed,
                     'chunk_id_just_processed' => $chunkId,
-                    'status' => 'done',
+                    'status' => $status,
                     'timestamp' => time(),
                 ];
                 $quiz->generation_progress = json_encode($update);
                 $quiz->save();
                 $updates[] = $update;
-                // Send progress update
-                echo json_encode(['progress' => $updates]) . "\n";
+                echo json_encode(['progress' => $updates]) . "
+";
                 echo str_repeat(' ', 4096);
                 flush();
-                usleep(300000);
+                usleep($pauseMicros);
+            };
+
+            foreach ($chunkIds as $index => $chunkId) {
+                $chunk = FileChunkQuestion::find($chunkId);
+                $format = $quiz->question_format === 'mixed'
+                    ? (($index % 2 === 0) ? 'objective' : 'theory')
+                    : strtolower($quiz->question_format);
+
+                if (!$chunk) {
+                    Log::error("Chunk ID $chunkId is missing for quiz $quiz->id");
+                    $processed++;
+                    $failed++;
+                    $report($chunkId, 'error', self::PROGRESS_STEP_PAUSE_MICROS);
+                    continue;
+                }
+
+                $questionModel = $format === 'theory' ? TheoryQuestion::class : ObjectiveQuestion::class;
+                if ($questionModel::where('file_chunk_question_id', $chunkId)->exists()) {
+                    $processed++;
+                    $report($chunkId, 'skipped (already exists)', self::PROGRESS_SKIP_PAUSE_MICROS);
+                    continue;
+                }
+
+                $response = app(ChunkQuestionGeneratorService::class)
+                    ->generateQuestionsForChunkRecord($chunk, $format, true);
+                $processed++;
+                if (!$response) {
+                    Log::error("Error generating questions for chunk ID $chunkId in quiz $quiz->id");
+                    $failed++;
+                    $report($chunkId, 'error', self::PROGRESS_STEP_PAUSE_MICROS);
+                    continue;
+                }
+                $report($chunkId, 'done', self::PROGRESS_STEP_PAUSE_MICROS);
             }
-            // Final response
-            $quiz->save();
-            echo json_encode(['message' => 'All questions generated successfully', 'progress' => $updates]);
+
+            if ($failed === 0) {
+                $message = 'All questions generated successfully';
+            } elseif ($failed < $total) {
+                $message = 'Questions were generated for ' . ($total - $failed) . " of $total sections; $failed failed.";
+            } else {
+                $message = 'No questions could be generated. Try again in a moment.';
+            }
+            echo json_encode(['message' => $message, 'failed' => $failed, 'total' => $total, 'progress' => $updates]);
         }, 200, [
             'Content-Type' => 'application/json',
             'Cache-Control' => 'no-cache',
             'X-Accel-Buffering' => 'no',
         ]);
+    }
+
+    /**
+     * Renders the attempt page only once generation has finished and left at least
+     * one question to answer. Quizzes are shared by link, so this is not owner-only.
+     */
+    public function attemptPage(string $linkId)
+    {
+        $quiz = Quiz::where('link_id', $linkId)->firstOrFail();
+        $progress = $quiz->generation_progress ? json_decode($quiz->generation_progress, true) : null;
+
+        $finished = is_array($progress)
+            && isset($progress['processed'], $progress['total'])
+            && $progress['processed'] == $progress['total'];
+        if (!$finished) {
+            abort(409, 'Quiz questions are not ready yet.');
+        }
+
+        $chunkIds = $quiz->chunk_ids ?? [];
+        $format = strtolower((string) $quiz->question_format);
+        $hasQuestions = ($format !== 'theory' && ObjectiveQuestion::whereIn('file_chunk_question_id', $chunkIds)->exists())
+            || ($format !== 'objective' && TheoryQuestion::whereIn('file_chunk_question_id', $chunkIds)->exists());
+        if (!$hasQuestions) {
+            abort(422, 'No questions could be generated for this quiz. Try generating it again.');
+        }
+
+        return \Inertia\Inertia::render('QuizAttempt', ['linkId' => $linkId]);
     }
 
     // Get quiz generation progress by linkId
@@ -465,17 +483,23 @@ class QuizController extends Controller
                 ->get(['objective_answers', 'theory_answers']);
 
             // 3. Build a set of attempted question IDs
+            // Keyed by "type:id": the two tables share id ranges, and array_merge would renumber integer keys.
             $attemptedIds = [];
             foreach ($draftInstances as $draft) {
-                $answers = ($format === 'objective') ? $draft->objective_answers : ($format === 'theory' ? $draft->theory_answers : array_merge($draft->objective_answers ?? [], $draft->theory_answers ?? []));
-                $attemptedIds = array_merge($attemptedIds, array_keys($answers ?? []));
+                foreach (['objective' => $draft->objective_answers, 'theory' => $draft->theory_answers] as $type => $answers) {
+                    if ($format !== 'mixed' && $format !== $type) {
+                        continue;
+                    }
+                    foreach (array_keys($answers ?? []) as $id) {
+                        $attemptedIds[$type . ':' . $id] = true;
+                    }
+                }
             }
-            $attemptedIds = array_flip(array_unique($attemptedIds)); // for fast lookup
 
             // 4. Build status array
             $attemptedCount = 0;
             $questionStatus = array_map(function ($q) use (&$attemptedCount, $attemptedIds) {
-                $attempted = isset($attemptedIds[$q['id']]);
+                $attempted = isset($attemptedIds[$q['type'] . ':' . $q['id']]);
                 if ($attempted) $attemptedCount++;
                 return [
                     'id' => $q['id'],
@@ -538,6 +562,10 @@ class QuizController extends Controller
 
         // --- Time Limit Validation on Submission ---
         $draft = QuestionDraft::where('user_id', $user->id)->where('quiz_id', $quiz->id)->first();
+        if ($quiz->time_limit && !$draft) {
+            // The draft created when questions are first served is the only start record.
+            return response()->json(["message" => "This timed quiz was never started. Open it again to begin.", "not_started" => true], 409);
+        }
         if ($quiz->time_limit && $draft) {
             $maxSubmissionTime = $draft->created_at->addMinutes($quiz->time_limit)->addSeconds(30); // 30s grace period
             if (now()->gt($maxSubmissionTime)) {
@@ -551,24 +579,13 @@ class QuizController extends Controller
 
         // If not all questions attempted and force is not set, send warning via stream
         if (!$allAttempted && !$forceSubmit) {
-            return new StreamedResponse(function () use ($progress) {
-                while (ob_get_level() > 0) {
-                    ob_end_flush();
-                }
-                ob_implicit_flush(1);
+            $unattempted = $progress["total_questions"] - $progress["attempted_questions"];
 
-                $unattempted = $progress["total_questions"] - $progress["attempted_questions"];
-                echo json_encode([
-                    "warning" => true,
-                    "message" => "Warning: {$unattempted} question(s) not attempted. Submit anyway?",
-                    "progress" => $progress,
-                    "confirm_required" => true,
-                ]) . "\n";
-                flush();
-            }, 200, [
-                "Content-Type" => "application/json",
-                "Cache-Control" => "no-cache",
-                "X-Accel-Buffering" => "no",
+            return response()->json([
+                "warning" => true,
+                "message" => "Warning: {$unattempted} question(s) not attempted. Submit anyway?",
+                "progress" => $progress,
+                "confirm_required" => true,
             ]);
         }
 
@@ -608,25 +625,30 @@ class QuizController extends Controller
         }
 
         // Objective answers are graded now so weak areas are known immediately; theory grading calls the AI,
-        // so it runs on the queue and the attempt stays 'pending' until the worker finishes it.
+        // so it runs after the response is sent (on the queue when a worker exists) and the attempt stays
+        // 'pending' until it finishes; the results page polls for it.
         app(\App\Services\GradingService::class)->gradeObjectiveResponses($quizAttempt);
         $hasTheory = QuizResponse::where('quiz_attempt_id', $quizAttempt->id)
             ->where('question_type', '!=', 'objective')
             ->exists();
         if ($hasTheory) {
-            \App\Jobs\GradeQuizJob::dispatch($quizAttempt);
+            \App\Jobs\GradeQuizJob::dispatch($quizAttempt)->afterResponse();
         } else {
             \App\Jobs\GradeQuizJob::dispatchSync($quizAttempt);
         }
         app(\App\Services\MasteryProgressService::class)->forgetUser($user->id);
 
         // --- Compute weak question set (incorrect answers) for Study Buddy sync ---
-        $weakQuestionIds = QuizResponse::where('quiz_attempt_id', $quizAttempt->id)
+        // Typed pairs are authoritative; the plain id list stays for older clients.
+        $weakResponses = QuizResponse::where('quiz_attempt_id', $quizAttempt->id)
             ->where('is_correct', false)
-            ->pluck('question_id')
-            ->unique()
+            ->get(['question_id', 'question_type']);
+        $weakQuestions = $weakResponses
+            ->map(fn ($r) => ['id' => $r->question_id, 'type' => $r->question_type])
+            ->unique(fn ($w) => $w['type'] . ':' . $w['id'])
             ->values()
-            ->toArray();
+            ->all();
+        $weakQuestionIds = $weakResponses->pluck('question_id')->unique()->values()->toArray();
 
         // --- Clear the draft ---
         if ($draft) {
@@ -643,6 +665,9 @@ class QuizController extends Controller
             "submitted_at" => $quizAttempt->submitted_at->toDateTimeString(),
             "locked" => true,
             "weak_question_ids" => $weakQuestionIds, // For Study Buddy weak-area drill
+            "weak_questions" => $weakQuestions,
+            // Theory answers may still be queued, so their misses can be absent here.
+            "weak_questions_final" => $quizAttempt->fresh()->grading_status === 'completed',
             "attempt" => [
                 "id" => $quizAttempt->id,
                 "status" => $quizAttempt->status,

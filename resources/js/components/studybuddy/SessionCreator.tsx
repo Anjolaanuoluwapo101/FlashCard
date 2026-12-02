@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import axios from 'axios';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import InputError from '@/components/input-error';
-import { FilePlus2, ListChecks, Loader2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FilePlus2, Loader2 } from 'lucide-react';
 import { csrfHeaders } from '@/lib/csrf';
 
 interface FileType {
@@ -104,97 +104,104 @@ export default function SessionCreator({ onSessionCreated }: SessionCreatorProps
         }
     };
 
-    return (
-        <div className="space-y-10">
-            <div className="flex items-center gap-3">
-                <div className="bg-primary text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold">1</div>
-                <h3 className="text-xl font-bold text-slate-800">Configure Materials</h3>
-            </div>
+    const isSuccessMessage = message.includes('success');
 
-            <form onSubmit={handleSubmit} className="space-y-10">
-                <div className="space-y-4">
-                    <Label className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
-                        <ListChecks className="w-3.5 h-3.5" />
-                        Select Source Documents
-                    </Label>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[350px] overflow-y-auto p-4 border-2 border-slate-100 rounded-3xl bg-slate-50/30 shadow-inner">
-                        {availableFiles.length > 0 ? (
-                            availableFiles.map((file, idx) => {
-                                const isSelected = selectedHashes.includes(file.hash);
-                                return (
-                                    <div 
-                                        key={`${file.file_type}-${file.id}-${idx}`} 
-                                        className={`flex items-start p-4 border-2 rounded-2xl transition-all cursor-pointer hover:bg-white group ${isSelected ? 'border-primary bg-white shadow-md ring-1 ring-primary/10' : 'border-slate-100'}`}
-                                        onClick={() => toggleHashSelection(file.hash)}
+    return (
+        <form onSubmit={handleSubmit} className="space-y-8">
+            <fieldset className="space-y-3">
+                <legend className="text-lg font-semibold">Pick your documents</legend>
+                <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+                    {selectedHashes.length === 0
+                        ? 'Nothing selected yet.'
+                        : `${selectedHashes.length} selected`}
+                </p>
+
+                {availableFiles.length > 0 ? (
+                    <ul className="max-h-[50vh] divide-y overflow-y-auto border-y sm:max-h-96">
+                        {availableFiles.map((file, idx) => {
+                            const isSelected = selectedHashes.includes(file.hash);
+                            const inputId = `file-${file.file_type}-${file.id}-${idx}`;
+                            return (
+                                <li key={inputId}>
+                                    <label
+                                        htmlFor={inputId}
+                                        className={`flex min-h-14 cursor-pointer items-start gap-3 py-3 pr-2 pl-3 transition-colors duration-150 hover:bg-accent/60 ${
+                                            isSelected ? 'margin-rule bg-accent/40' : ''
+                                        }`}
                                     >
                                         <Checkbox
-                                            id={`file-${file.id}`}
+                                            id={inputId}
                                             checked={isSelected}
                                             onCheckedChange={() => toggleHashSelection(file.hash)}
-                                            onClick={(e) => e.stopPropagation()}
-                                            className="mt-1 border-slate-300 data-[state=checked]:bg-primary"
+                                            className="mt-1"
                                         />
-                                        <div className="ml-4">
-                                            <label htmlFor={`file-${file.id}`} className="font-bold text-slate-700 cursor-pointer group-hover:text-primary transition-colors text-sm">
-                                                {file.original_name || 'Unnamed File'}
-                                            </label>
-                                            <p className="text-[10px] text-slate-400 font-bold uppercase mt-1 tracking-tighter">
-                                                {file.file_type.split('\\').pop()} • {file.hash.substring(0, 8)}
-                                            </p>
-                                        </div>
-                                    </div>
-                                );
-                            })
-                        ) : (
-                            <div className="col-span-full py-12 flex flex-col items-center justify-center text-slate-300">
-                                <FilePlus2 className="w-10 h-10 mb-2 opacity-20" />
-                                <p className="text-sm font-medium italic">No documents available.</p>
-                            </div>
-                        )}
+                                        <span className="min-w-0">
+                                            <span className="block truncate font-medium">
+                                                {file.original_name || 'Unnamed file'}
+                                            </span>
+                                            <span className="block text-sm text-muted-foreground">
+                                                {file.file_type.split('\\').pop()}
+                                            </span>
+                                        </span>
+                                    </label>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                ) : (
+                    <div className="space-y-3 rounded border border-dashed p-5 sm:p-8">
+                        <FilePlus2 className="size-6 text-muted-foreground" aria-hidden="true" />
+                        <div className="space-y-1">
+                            <p className="font-semibold">No documents yet</p>
+                            <p className="text-muted-foreground">Upload a file first, then come back to build a session from it.</p>
+                        </div>
+                        <Button asChild variant="outline">
+                            <Link href="/file/upload">Upload files</Link>
+                        </Button>
                     </div>
-                </div>
-                
-                <div className="space-y-4">
-                    <div className="flex items-center gap-3">
-                        <div className="bg-primary text-white w-8 h-8 rounded-lg flex items-center justify-center font-bold">2</div>
-                        <h3 className="text-xl font-bold text-slate-800">Finalize Session</h3>
-                    </div>
-                    
-                    <div className="space-y-2">
-                        <Label htmlFor="title" className="font-bold text-slate-700">Give your session a name</Label>
-                        <Input
-                            id="title"
-                            type="text"
-                            value={data.title}
-                            onChange={e => setData('title', e.target.value)}
-                            placeholder="e.g. Finals Prep: Computer Science"
-                            required
-                            className="h-12 border-slate-200 focus:ring-primary rounded-xl font-bold text-slate-800"
-                        />
-                        <InputError message={errors.title} />
-                    </div>
-                </div>
+                )}
+            </fieldset>
 
-                <div className="pt-2">
-                    <Button 
-                        type="submit" 
-                        disabled={isCreating || selectedHashes.length === 0} 
-                        className="w-full h-14 text-sm font-black uppercase tracking-widest bg-primary hover:bg-primary/90 text-white rounded-2xl shadow-xl shadow-blue-100 transition-all active:scale-95"
+            <div className="space-y-2">
+                <Label htmlFor="title" className="text-lg font-semibold">Name this session</Label>
+                <Input
+                    id="title"
+                    type="text"
+                    value={data.title}
+                    onChange={e => setData('title', e.target.value)}
+                    placeholder="e.g. Finals prep: Computer Science"
+                    required
+                    className="h-11 max-w-md"
+                />
+                <InputError message={errors.title} />
+            </div>
+
+            <div className="space-y-4">
+                <Button
+                    type="submit"
+                    size="lg"
+                    className="min-h-12 w-full sm:w-auto"
+                    disabled={isCreating || selectedHashes.length === 0}
+                >
+                    {isCreating ? (
+                        <>
+                            <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> Building your session
+                        </>
+                    ) : 'Start session'}
+                </Button>
+
+                {message && (
+                    <p
+                        className={`flex items-center gap-2 text-sm ${isSuccessMessage ? 'text-success' : 'text-destructive'}`}
+                        role={isSuccessMessage ? 'status' : 'alert'}
                     >
-                        {isCreating ? (
-                            <span className="flex items-center gap-2">
-                                <Loader2 className="w-4 h-4 animate-spin" /> Starting AI Session...
-                            </span>
-                        ) : 'Launch Study Buddy'}
-                    </Button>
-                    
-                    {message && (
-                        <p className={`mt-6 text-sm text-center font-bold uppercase tracking-widest ${message.includes('success') ? 'text-lime-600' : 'text-red-500'}`}>
-                            {message}
-                        </p>
-                    )}
-                </div>
-            </form>
-        </div>
+                        {isSuccessMessage
+                            ? <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                            : <AlertCircle className="size-4 shrink-0" aria-hidden="true" />}
+                        {message}
+                    </p>
+                )}
+            </div>
+        </form>
     );
 }

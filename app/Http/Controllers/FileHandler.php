@@ -18,6 +18,10 @@ use App\Services\DOCXReader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Database\UniqueConstraintViolationException;
+use App\Jobs\ConvertFileToPdfJob;
 use App\Services\TextFileChunkReader;
 use App\Services\ChunkQuestionGeneratorService;
 use Illuminate\Http\Request;
@@ -27,7 +31,16 @@ use App\Services\FileConversionService;
 class FileHandler extends Controller
 {
     // Short names stored on ModuleFile::file_type; ppt/doc are not processed so cannot be attached.
-    private const MODULE_FILE_TYPES = ['pdf', 'pptx', 'docx'];
+    private const INTERNAL_PATH_COLUMNS = ['stored_text_file_path', 'stored_pdf_file_path'];
+
+    private const MODULE_FILE_TYPES =['pdf', 'pptx', 'docx'];
+
+    // Only the types FileUploadRequest lets through; ppt/doc are rejected at validation.
+    private const MODEL_BY_EXTENSION = [
+        'pdf' => PDF::class,
+        'pptx' => PPTX::class,
+        'docx' => DOCX::class,
+    ];
 
     private const CHUNKABLE_FILE_MODELS = [
         PDF::class,
@@ -72,17 +85,13 @@ class FileHandler extends Controller
         $this->fileConversionService = $fileConversionService;
     }
 
-    public function upload(FileUploadRequest $request): JsonResponse|int
+    public function upload(FileUploadRequest $request): JsonResponse
     {
         $user = $request->user();
 
         set_time_limit(0);
 
-        // Confirm if files were uploaded
-        $files = $request->allFiles()['files'];
-        if (empty($files)) {
-            return response()->json(['error' => 'No files uploaded'], 400);
-        }
+        $files = $request->file('files', []);
 
         // Reject a foreign module up front so nothing is processed or stored for it.
         $module = null;
@@ -96,214 +105,8 @@ class FileHandler extends Controller
         }
 
         $results = [];
-
         foreach ($files as $index => $file) {
-
-            $fileContentHash = md5_file($file->getRealPath());
-            $metadataHash = md5($file->getSize() . $file->getMimeType() . $fileContentHash);
-
-            $extension = strtolower($file->getClientOriginalExtension());
-            $results[$index]['file_type'] = $extension; // Add file type to results
-
-            // Check if file already processed
-            try {
-                switch ($extension) {
-                    case 'pdf':
-                        $existing = PDF::where('hash', $metadataHash)->where('user_id', $user->id)->first();
-                        if ($existing) {
-                            $results[$index] += [
-                                'file' => $file->getClientOriginalName(),
-                                'message' => 'File already processed.',
-                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
-                                'existing' => $existing,
-                            ];
-                            // Check if there are chunks available
-                            $this->chunk = $this->textFileChunkReader->readChunk($existing);
-                            if ($this->chunk) {
-                                $results[$index] += [
-                                    'chunk' => $this->chunk,
-                                    'message' => 'Next chunk available.',
-                                ];
-                            } else {
-                                $results[$index] += [
-                                    'file' => $file->getClientOriginalName(),
-                                    'message' => 'No chunks available.',
-                                ];
-                            }
-                            continue 2;
-                        }
-                        break;
-                    case 'pptx':
-                        $existing = PPTX::where('hash', $metadataHash)->where('user_id', $user->id)->first();
-                        if ($existing) {
-                            $results[$index] += [
-                                'file' => $file->getClientOriginalName(),
-                                'message' => 'File already processed.',
-                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
-                                'existing' => $existing,
-                            ];
-                            continue 2;
-                        }
-                        break;
-                    case 'ppt':
-                        $existing = PPT::where('hash', $metadataHash)->where('user_id', $user->id)->first();
-                        if ($existing) {
-                            $results[$index] += [
-                                'file' => $file->getClientOriginalName(),
-                                'message' => 'File already processed.',
-                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
-                                'existing' => $existing,
-                            ];
-                            continue 2;
-                        }
-                        break;
-                    case 'doc':
-                        $existing = DOC::where('hash', $metadataHash)->where('user_id', $user->id)->first();
-                        if ($existing) {
-                            $results[$index] += [
-                                'file' => $file->getClientOriginalName(),
-                                'message' => 'File already processed.',
-                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
-                                'existing' => $existing,
-                            ];
-                            continue 2;
-                        }
-                        break;
-                    case 'docx':
-                        $existing = DOCX::where('hash', $metadataHash)->where('user_id', $user->id)->first();
-                        if ($existing) {
-                            $results[$index] += [
-                                'file' => $file->getClientOriginalName(),
-                                'message' => 'File already processed.',
-                                // 'text_file_path' => Storage::url($existing->stored_text_file_path),
-                                'existing' => $existing,
-                            ];
-                            continue 2;
-                        }
-                        break;
-                    default:
-                        $results[$index] += [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'Unsupported file type.',
-                        ];
-                        continue 2;
-                }
-            } catch (\Exception $e) {
-                $results[$index] += [
-                    'file' => $file->getClientOriginalName(),
-                    'message' => 'Error checking existing file: ' . $e->getMessage(),
-                ];
-            }
-
-            $tempPath = $file->getPathname();
-
-            try {
-                switch ($extension) {
-                    case 'pdf':
-                        // Store the original PDF
-                        $pdfStoragePath = 'originals/' . Str::uuid()->toString() . '.pdf';
-                        Storage::putFileAs('originals', $file, basename($pdfStoragePath));
-                        $text = $this->pdfReader->extractText($tempPath);
-                        $uniqueName = Str::uuid()->toString() . '.txt';
-                        $textFilePath = 'processed_texts/' . $uniqueName;
-                        Storage::put($textFilePath, $text);
-                        $existing = PDF::create([
-                            'user_id' => $user->id,
-                            'unique_name' => $uniqueName,
-                            'original_name' => $file->getClientOriginalName(),
-                            'mime_type' => $file->getMimeType(),
-                            'size' => $file->getSize(),
-                            'hash' => $metadataHash,
-                            'stored_text_file_path' => $textFilePath,
-                            'stored_pdf_file_path' => $pdfStoragePath,
-                            'position' => 0,
-                        ]);
-                        $results[$index] += [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File processed successfully.',
-                            'existing' => $existing,
-                        ];
-                        Storage::delete($tempPath);
-                        break;
-                    case 'pptx':
-                        // Convert to PDF using the service
-                        $convertedPdfPath = $this->fileConversionService->convertToPdf($file, $file->getClientOriginalName());
-                        $text = $this->pptxReader->extractText($tempPath);
-                        $uniqueName = Str::uuid()->toString() . '.txt';
-                        $textFilePath = 'processed_texts/' . $uniqueName;
-                        Storage::put($textFilePath, $text);
-                        $existing = PPTX::create([
-                            'user_id' => $user->id,
-                            'unique_name' => $uniqueName,
-                            'original_name' => $file->getClientOriginalName(),
-                            'mime_type' => $file->getMimeType(),
-                            'size' => $file->getSize(),
-                            'hash' => $metadataHash,
-                            'stored_text_file_path' => $textFilePath,
-                            'stored_pdf_file_path' => $convertedPdfPath,
-                            'position' => 0,
-                        ]);
-                        $results[$index] += [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File processed successfully.',
-                            'existing' => $existing,
-                        ];
-                        Storage::delete($tempPath);
-                        break;
-                    case 'docx':
-                        // Convert to PDF using the service
-                        $convertedPdfPath = $this->fileConversionService->convertToPdf($file, $file->getClientOriginalName());
-                        $text = $this->docxReader->extractText($tempPath);
-                        $uniqueName = Str::uuid()->toString() . '.txt';
-                        $textFilePath = 'processed_texts/' . $uniqueName;
-                        Storage::put($textFilePath, $text);
-                        $existing = DOCX::create([
-                            'user_id' => $user->id,
-                            'unique_name' => $uniqueName,
-                            'original_name' => $file->getClientOriginalName(),
-                            'mime_type' => $file->getMimeType(),
-                            'size' => $file->getSize(),
-                            'hash' => $metadataHash,
-                            'stored_text_file_path' => $textFilePath,
-                            'stored_pdf_file_path' => $convertedPdfPath,
-                            'position' => 0,
-                        ]);
-                        $results[$index] += [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File processed successfully.',
-                            'existing' => $existing,
-                        ];
-                        Storage::delete($tempPath);
-                        break;
-                    case 'ppt':
-                        $results[$index] += [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'PPT file processing not implemented yet.',
-                        ];
-                        Storage::delete($tempPath);
-                        break;
-                    case 'doc':
-                        $results[$index] += [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'DOC file processing not implemented yet.',
-                        ];
-                        Storage::delete($tempPath);
-                        break;
-                    default:
-                        $results[$index] += [
-                            'file' => $file->getClientOriginalName(),
-                            'message' => 'File type processing not implemented yet.',
-                        ];
-                        Storage::delete($tempPath);
-                        break;
-                }
-            } catch (\Exception $e) {
-                Storage::delete($tempPath);
-                $results[$index] += [
-                    'file' => $file->getClientOriginalName(),
-                    'message' => 'Error processing file: ' . $e->getMessage(),
-                ];
-            }
+            $results[$index] = $this->processUpload($file, $user->id);
         }
 
         if ($module) {
@@ -311,6 +114,108 @@ class FileHandler extends Controller
         }
 
         return response()->json(['results' => $results]);
+    }
+
+    /**
+     * Process one uploaded file and describe the outcome. Anything stored before a failure is removed,
+     * so a failed upload leaves no orphaned originals or text files behind.
+     */
+    private function processUpload(UploadedFile $file, int $userId): array
+    {
+        $name = $file->getClientOriginalName();
+        // The type comes from the file's content, the same signal the `mimes` rule validated,
+        // not from the extension the client chose to send.
+        $extension = (string) $file->guessExtension();
+        $result = ['file_type' => $extension, 'file' => $name];
+
+        $modelClass = self::MODEL_BY_EXTENSION[$extension] ?? null;
+        if (!$modelClass) {
+            return $result + ['message' => 'Unsupported file type.'];
+        }
+
+        $contentHash = md5_file($file->getRealPath());
+        $hash = md5($file->getSize() . $file->getMimeType() . $contentHash);
+
+        $existing = $modelClass::where('hash', $hash)->where('user_id', $userId)->first();
+        if ($existing) {
+            // A repeat upload must not touch the stored read position, so no chunk is read here.
+            return $result + ['message' => 'File already processed.', 'existing' => $existing];
+        }
+
+        $storedPaths = [];
+        try {
+            $originalPath = 'originals/' . Str::uuid()->toString() . '.' . $extension;
+            Storage::putFileAs('originals', $file, basename($originalPath));
+            $storedPaths[] = $originalPath;
+
+            // PDFReader reads from the storage disk (S3/R2); the Office readers read the local temp file.
+            $text = $extension === 'pdf'
+                ? $this->pdfReader->extractText($originalPath)
+                : $this->officeText($extension, $file->getPathname());
+
+            $uniqueName = Str::uuid()->toString() . '.txt';
+            $textFilePath = 'processed_texts/' . $uniqueName;
+            Storage::put($textFilePath, $text);
+            $storedPaths[] = $textFilePath;
+
+            $record = $modelClass::create([
+                'user_id' => $userId,
+                'unique_name' => $uniqueName,
+                'original_name' => $name,
+                'mime_type' => $file->getMimeType(),
+                'size' => $file->getSize(),
+                'hash' => $hash,
+                'stored_text_file_path' => $textFilePath,
+                // Office files get their PDF later; the original is kept until then and deleted by the job.
+                'stored_pdf_file_path' => $extension === 'pdf' ? $originalPath : null,
+                'position' => 0,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // A concurrent upload of the same file won the race; use its record.
+            $this->deleteStored($storedPaths);
+
+            return $result + [
+                'message' => 'File already processed.',
+                'existing' => $modelClass::where('hash', $hash)->where('user_id', $userId)->first(),
+            ];
+        } catch (\Throwable $e) {
+            $this->deleteStored($storedPaths);
+            Log::error('Upload processing failed', ['file' => $name, 'error' => $e->getMessage()]);
+
+            return $result + ['message' => 'Could not process this file. Check that it is not corrupted or password protected.'];
+        }
+
+        if ($extension === 'pdf') {
+            return $result + ['message' => 'File processed successfully.', 'existing' => $record];
+        }
+
+        // Conversion can take minutes, so it runs after this response instead of holding the upload open.
+        ConvertFileToPdfJob::dispatch($modelClass, $record->id, $originalPath)->afterResponse();
+
+        return $result + [
+            'message' => 'File processed successfully. The reading view is still being prepared.',
+            'existing' => $record,
+            'pdf_pending' => true,
+        ];
+    }
+
+    private function officeText(string $extension, string $path): string
+    {
+        return $extension === 'pptx'
+            ? $this->pptxReader->extractText($path)
+            : $this->docxReader->extractText($path);
+    }
+
+    /** @param list<string> $paths */
+    private function deleteStored(array $paths): void
+    {
+        foreach ($paths as $path) {
+            try {
+                Storage::delete($path);
+            } catch (\Throwable $e) {
+                Log::warning('Could not remove a stored file after a failed upload', ['path' => $path, 'error' => $e->getMessage()]);
+            }
+        }
     }
 
     /**
@@ -362,12 +267,15 @@ class FileHandler extends Controller
             ->get();
 
 
+        // Storage paths are internal; the client opens files through signed-url instead.
+        $hide = fn ($files) => $files->each->makeHidden(self::INTERNAL_PATH_COLUMNS);
+
         return response()->json([
-            'pdfs' => $pdfs,
-            'ppts' => $ppts,
-            'pptxs' => $pptxs,
-            'docs' => $docs,
-            'docxs' => $docxs,
+            'pdfs' => $hide($pdfs),
+            'ppts' => $hide($ppts),
+            'pptxs' => $hide($pptxs),
+            'docs' => $hide($docs),
+            'docxs' => $hide($docxs),
         ]);
     }
 
@@ -397,8 +305,9 @@ class FileHandler extends Controller
 
         // Use the service method for chunking
         $chunks = $this->chunkQuestionGenerator->generateAllChunksForFile($fileModel);
-        if ($chunks == []) {
-            return response()->json(['message' => 'No More Chunks'], 404);
+        if ($chunks === []) {
+            // Empty means the text file was unreadable or held nothing to split, not "no more".
+            return response()->json(['message' => 'This file has no readable text to split into sections.'], 422);
         }
 
         return response()->json(['chunks' => $chunks]);
@@ -428,22 +337,45 @@ class FileHandler extends Controller
             return response()->json(['message' => 'File not found'], 404);
         }
 
-        $filePath = $fileModel->stored_pdf_file_path ?? $fileModel->stored_text_file_path;
+        // Only a real PDF can be shown in the viewer; the extracted .txt is not a reading view.
+        $filePath = $fileModel->stored_pdf_file_path;
 
         if (!$filePath) {
-            return response()->json(['message' => 'No file path available'], 404);
+            return response()->json(['message' => 'A reading view is not available for this file.'], 404);
         }
 
-        // Generate a signed/temporary URL for private S3/Vercel Blob storage
-        $url = Storage::disk('s3')->temporaryUrl(
-            $filePath,
-            now()->addMinutes(60)
-        );
+        $disk = Storage::disk();
+        // Local disks cannot sign URLs, so they are served through an authenticated stream route.
+        $url = $disk->providesTemporaryUrls()
+            ? $disk->temporaryUrl($filePath, now()->addMinutes(60))
+            : route('file.pdf', ['fileId' => $fileId, 'file_type' => $fileType]);
 
         return response()->json([
             'url' => $url,
             'file_path' => $filePath,
         ]);
+    }
+
+    // Stream a stored PDF through the app for disks that cannot hand out temporary URLs.
+    public function streamPdf(Request $request, $fileId)
+    {
+        $modelClass = self::MODEL_BY_EXTENSION[$request->input('file_type', 'pdf')] ?? PDF::class;
+
+        $path = $modelClass::where('id', $fileId)
+            ->where('user_id', $request->user()->id)
+            ->value('stored_pdf_file_path');
+
+        if (!$path) {
+            return response()->json(['message' => 'File not found'], 404);
+        }
+
+        // Files stored before the default disk changed may still be on the local disk.
+        $disk = Storage::disk();
+        if (!$disk->exists($path) && Storage::disk('local')->exists($path)) {
+            $disk = Storage::disk('local');
+        }
+
+        return $disk->response($path, null, ['Content-Type' => 'application/pdf']);
     }
 
     // Get module info for a file

@@ -31,7 +31,7 @@ class PDFReader
         }
 
         $contents = Storage::disk($disk)->get($filePath);
-        $pdf = $this->parser->parseString($contents);
+        $pdf = $this->parser->parseContent($contents);
 
         return $pdf->getText();
     }

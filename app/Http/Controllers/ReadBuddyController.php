@@ -10,6 +10,12 @@ use Illuminate\Support\Facades\Auth;
 
 class ReadBuddyController extends Controller
 {
+    private const MAX_PAGE_INDEX = 100000;
+    private const MAX_NOTE_CHARS = 10000;
+    private const MAX_RECTANGLES = 500;
+    private const MAX_DRAWING_PATHS = 5000;
+    private const MAX_COLOR_CHARS = 32;
+
     protected $cache;
 
     public function __construct(CacheService $cache)
@@ -24,11 +30,11 @@ class ReadBuddyController extends Controller
     {
         $request->validate([
             'file_key' => 'required|string',
-            'page_index' => 'required|integer',
-            'content' => 'required|string',
-            'rectangles' => 'nullable|array',
-            'quote' => 'nullable|string',
-            'color' => 'nullable|string',
+            'page_index' => 'required|integer|min:0|max:' . self::MAX_PAGE_INDEX,
+            'content' => 'required|string|max:' . self::MAX_NOTE_CHARS,
+            'rectangles' => 'nullable|array|max:' . self::MAX_RECTANGLES,
+            'quote' => 'nullable|string|max:' . self::MAX_NOTE_CHARS,
+            'color' => 'nullable|string|max:' . self::MAX_COLOR_CHARS,
         ]);
 
         $note = Note::create([
@@ -65,11 +71,11 @@ class ReadBuddyController extends Controller
         }
 
         $request->validate([
-            'page_index' => 'required|integer',
-            'content' => 'required|string',
-            'rectangles' => 'nullable|array',
-            'quote' => 'nullable|string',
-            'color' => 'nullable|string',
+            'page_index' => 'required|integer|min:0|max:' . self::MAX_PAGE_INDEX,
+            'content' => 'required|string|max:' . self::MAX_NOTE_CHARS,
+            'rectangles' => 'nullable|array|max:' . self::MAX_RECTANGLES,
+            'quote' => 'nullable|string|max:' . self::MAX_NOTE_CHARS,
+            'color' => 'nullable|string|max:' . self::MAX_COLOR_CHARS,
         ]);
 
         $note->update([
@@ -135,8 +141,8 @@ class ReadBuddyController extends Controller
     {
         $request->validate([
             'file_key' => 'required|string',
-            'page_index' => 'required|integer',
-            'paths' => 'present|nullable|array',
+            'page_index' => 'required|integer|min:0|max:' . self::MAX_PAGE_INDEX,
+            'paths' => 'present|nullable|array|max:' . self::MAX_DRAWING_PATHS,
         ]);
 
         $drawing = Drawing::updateOrCreate(

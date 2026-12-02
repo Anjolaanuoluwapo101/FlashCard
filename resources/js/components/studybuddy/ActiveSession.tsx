@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { ChevronLeft, ChevronRight, RotateCcw, CheckCircle2, XCircle, Brain, LayoutGrid, Type, Layers, Map, Info } from 'lucide-react';
+import { Label } from '@/components/ui/label';
+import { AlertCircle, ChevronLeft, ChevronRight, RotateCcw, CheckCircle2, XCircle, LayoutGrid, Type, Layers, Loader2 } from 'lucide-react';
 import { csrfHeaders } from '@/lib/csrf';
+
+const COMPLEXITY_LEVELS = [1, 2, 3] as const;
 
 interface Question {
     id: number;
+    type?: 'objective' | 'theory';
     question: string;
     options?: string[];
     answer?: string;
@@ -29,6 +31,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
+    const [generating, setGenerating] = useState(false);
     const [quizData, setQuizData] = useState<any>(null);
     const [currentChunk, setCurrentChunk] = useState(0);
 
@@ -60,9 +63,29 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                 setQuizData(data.quiz);
                 fetchQuestion(data.session_id, 1);
             }
-        } catch (err) {
+        } catch {
             setError('Failed to start session.');
             setLoading(false);
+        }
+    };
+
+    const handleGenerateMissing = async () => {
+        if (!sessionId) return;
+        setGenerating(true);
+        setError('');
+        try {
+            const response = await fetch(route('studybuddy.generateMissing', { sessionId }), {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', ...csrfHeaders() },
+                credentials: 'include',
+            });
+            if (!response.ok) throw new Error('Generation failed');
+            await fetchQuestion(sessionId, 1);
+        } catch (err) {
+            console.error('Generate questions failed:', err);
+            setError('Could not generate questions. Please try again.');
+        } finally {
+            setGenerating(false);
         }
     };
 
@@ -80,14 +103,14 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                 setQuestion(null);
             } else {
                 const data = await response.json();
-                setQuestion(data.question);
+                setQuestion({ ...data.question, type: data.type });
                 setQuestionIndex(step);
                 setCurrentMode(data.mode);
                 if (data.chunk_index !== undefined) {
                     setCurrentChunk(data.chunk_index);
                 }
             }
-        } catch (err) {
+        } catch {
             setError('Failed to fetch question.');
         } finally {
             setLoading(false);
@@ -111,7 +134,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                 setCurrentMode(data.current_mode);
                 fetchQuestion(sessionId, 1);
             }
-        } catch (err) {
+        } catch {
             setError('Failed to toggle mode.');
             setLoading(false);
         }
@@ -133,7 +156,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
             if (response.ok) {
                 fetchQuestion(sessionId, 1);
             }
-        } catch (err) {
+        } catch {
             setError('Failed to jump to section.');
             setLoading(false);
         }
@@ -150,11 +173,11 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                     ...csrfHeaders(),
                     'Accept': 'application/json',
                 },
-                body: JSON.stringify({ answer }),
+                body: JSON.stringify({ answer, type: question.type }),
             });
             const data = await response.json();
             setFeedback(data);
-        } catch (err) {
+        } catch {
             setError('Failed to submit answer.');
         } finally {
             setSubmitting(false);
@@ -171,37 +194,43 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                     ...csrfHeaders(),
                     'Accept': 'application/json',
                 },
-                body: JSON.stringify({ complexity: level }),
+                body: JSON.stringify({ complexity: level, type: question.type }),
             });
-        } catch (err) {
+        } catch {
             console.error('Failed to tag complexity');
         }
     };
 
     const renderModeIcon = () => {
         switch (currentMode) {
-            case 'objective': return <LayoutGrid className="w-4 h-4" />;
-            case 'theory': return <Type className="w-4 h-4" />;
-            case 'mixed': return <Layers className="w-4 h-4" />;
-            default: return <LayoutGrid className="w-4 h-4" />;
+            case 'theory': return <Type aria-hidden="true" />;
+            case 'mixed': return <Layers aria-hidden="true" />;
+            default: return <LayoutGrid aria-hidden="true" />;
         }
     };
 
+    // The backend has used several keys for the verdict over time, so accept all of them.
+    const isCorrect = Boolean(
+        feedback && (feedback.is_correct || feedback.isCorrect || feedback.result === 'correct' || feedback.verdict === 'correct'),
+    );
+    const isBusy = loading || submitting;
+
     return (
-        <div className="space-y-8 max-w-3xl mx-auto animate-in fade-in duration-500">
+        <div className="mx-auto max-w-3xl space-y-6">
             {/* Navigation & Toolbar */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-6 pb-4 border-b border-slate-200">
-                <Button variant="ghost" size="sm" onClick={onExit} className="text-slate-500 font-bold hover:text-slate-800 hover:bg-slate-100 rounded-lg">
-                    <ChevronLeft className="w-4 h-4 mr-2" />
-                    Back to Dashboard
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
+                <Button variant="ghost" size="sm" className="-ml-2 min-h-11" onClick={onExit}>
+                    <ChevronLeft aria-hidden="true" />
+                    Back to sessions
                 </Button>
-                
-                <div className="flex items-center gap-3">
+
+                <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
                     {quizData?.chunk_ids?.length > 1 && (
-                        <div className="flex items-center bg-white border border-slate-200 rounded-xl px-3 py-1.5 shadow-sm">
-                            <Map className="w-4 h-4 mr-2 text-slate-400" />
-                            <select 
-                                className="text-xs font-bold bg-transparent border-none focus:ring-0 cursor-pointer pr-8 text-slate-700 max-w-[200px]"
+                        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+                            <label htmlFor="session-section" className="text-sm text-muted-foreground">Section</label>
+                            <select
+                                id="session-section"
+                                className="h-11 min-w-0 flex-1 rounded border sm:h-9 sm:max-w-56 sm:flex-none border-input bg-card px-2 text-sm focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                                 onChange={(e) => {
                                     const val = Number(e.target.value);
                                     setCurrentChunk(val);
@@ -212,7 +241,7 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                                 {quizData.chunks && quizData.chunks.length > 0 ? (
                                     quizData.chunks.map((chunk: any, idx: number) => (
                                         <option key={idx} value={idx}>
-                                            S{idx + 1}: {chunk.summary ? (chunk.summary.length > 40 ? chunk.summary.substring(0, 40) + '...' : chunk.summary) : 'Overview'}
+                                            {idx + 1}. {chunk.summary ? (chunk.summary.length > 40 ? chunk.summary.substring(0, 40) + '...' : chunk.summary) : 'Overview'}
                                         </option>
                                     ))
                                 ) : (
@@ -224,213 +253,208 @@ export default function ActiveSession({ quizId, initialMode = 'objective', onExi
                         </div>
                     )}
 
-                    <div className="h-8 w-px bg-slate-200 hidden sm:block mx-1"></div>
-
-                    <Button 
-                        variant="outline" 
-                        size="sm" 
-                        onClick={handleToggleMode} 
-                        className="h-9 gap-2 bg-white hover:bg-blue-50 hover:text-primary border-slate-200 hover:border-primary/30 rounded-xl font-bold text-xs"
-                    >
+                    <Button variant="outline" size="sm" className="min-h-11 sm:min-h-0" onClick={handleToggleMode}>
                         {renderModeIcon()}
-                        <span className="capitalize">{currentMode} Mode</span>
+                        <span className="capitalize">{currentMode} mode</span>
                     </Button>
                 </div>
             </div>
 
-            <Card className="relative shadow-2xl shadow-slate-200/50 border-slate-200 rounded-[2rem] overflow-hidden min-h-[500px] bg-white ring-1 ring-slate-100">
-                {/* Syncing Overlay */}
-                {(loading || submitting) && (
-                    <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/80 backdrop-blur-[4px] rounded-[2rem] transition-all duration-300">
-                        <div className="bg-white p-8 rounded-3xl shadow-2xl border border-slate-100 flex flex-col items-center">
-                            <div className="relative">
-                                <Brain className="w-16 h-12 text-primary animate-bounce mb-4" />
-                                <div className="absolute -top-1 -right-1 w-3 h-3 bg-lime-500 rounded-full animate-ping"></div>
-                            </div>
-                            <p className="text-slate-800 font-black text-xs uppercase tracking-[0.2em] animate-pulse">AI Syncing...</p>
-                        </div>
+            <section className="relative min-h-96 rounded border bg-card" aria-busy={isBusy}>
+                {/* Loading overlay: calm, no motion beyond the spinner */}
+                {isBusy && (
+                    <div
+                        className="absolute inset-0 z-10 flex items-center justify-center gap-2 rounded bg-card/85 text-muted-foreground"
+                        role="status"
+                    >
+                        <Loader2 className="size-5 motion-safe:animate-spin" aria-hidden="true" />
+                        {submitting ? 'Checking your answer' : 'Loading'}
                     </div>
                 )}
 
-                <CardHeader className="bg-slate-50/50 border-b border-slate-100 p-10">
-                    <div className="flex justify-between items-center mb-6">
-                        <div className="flex items-center gap-2">
-                            <Badge className="bg-primary text-white font-black text-[10px] tracking-widest px-3 py-1 rounded-full uppercase">
-                                Question {questionIndex}
-                            </Badge>
-                            {feedback && (
-                                <Badge className={`${(feedback.is_correct || feedback.isCorrect || feedback.result === 'correct' || feedback.verdict === 'correct') ? 'bg-lime-600' : 'bg-red-500'} text-white font-black text-[10px] tracking-widest px-3 py-1 rounded-full uppercase`}>
-                                    {(feedback.is_correct || feedback.isCorrect || feedback.result === 'correct' || feedback.verdict === 'correct') ? 'Correct' : 'Incorrect'}
-                                </Badge>
-                            )}
-                        </div>
-                        <div className="flex gap-1.5 bg-slate-200/50 p-1 rounded-xl">
+                <header className="space-y-4 border-b p-4 sm:p-8">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-sm font-semibold tracking-wider text-muted-foreground uppercase tabular-nums">
+                            Question {questionIndex}
+                        </p>
+                        <div role="group" aria-label="Show questions" className="flex rounded border">
                             {(['unanswered', 'answered', 'all'] as const).map((f) => (
-                                <button 
+                                <button
                                     key={f}
-                                    onClick={() => setQuestionFilter(f)} 
-                                    className={`text-[9px] uppercase font-black px-3 py-1.5 rounded-lg transition-all ${questionFilter === f ? 'bg-white text-primary shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                                    type="button"
+                                    aria-pressed={questionFilter === f}
+                                    onClick={() => setQuestionFilter(f)}
+                                    className={`min-h-11 px-3 text-sm capitalize sm:min-h-8 transition-colors duration-150 first:rounded-l last:rounded-r focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${
+                                        questionFilter === f ? 'bg-accent font-semibold' : 'text-muted-foreground hover:bg-accent/60'
+                                    }`}
                                 >
                                     {f}
                                 </button>
                             ))}
                         </div>
                     </div>
-                    <CardTitle className="text-2xl text-slate-800 leading-snug font-black tracking-tight">
-                        {question?.question}
-                    </CardTitle>
-                </CardHeader>
-                
-                <CardContent className="p-10 space-y-8">
+                    <h2 className="max-w-prose text-xl leading-snug font-bold break-words sm:text-2xl">{question?.question}</h2>
+                </header>
+
+                <div className="space-y-6 p-4 sm:p-8">
                     {question?.options ? (
-                        <div className="grid gap-4">
+                        <div className="grid gap-2" role="radiogroup" aria-label="Answer options">
                             {question.options.map((option, idx) => {
                                 const isSelected = answer === option;
+                                const inputId = `option-${question.id}-${idx}`;
                                 return (
-                                    <div 
+                                    <label
                                         key={idx}
-                                        onClick={() => !feedback && setAnswer(option)}
-                                        className={`group flex items-center p-5 border-2 rounded-2xl cursor-pointer transition-all duration-200 ${
-                                            isSelected 
-                                            ? 'border-primary bg-blue-50/50 shadow-md ring-1 ring-primary/20' 
-                                            : 'border-slate-100 hover:border-primary/30 hover:bg-slate-50/50'
-                                        } ${feedback && 'opacity-60 grayscale-[0.3]'}`}
+                                        htmlFor={inputId}
+                                        className={`flex min-h-14 items-center gap-3 rounded border py-2 pr-4 pl-3 break-words sm:min-h-12 transition-colors duration-150 has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50 ${
+                                            isSelected ? 'border-primary bg-accent' : 'border-border'
+                                        } ${feedback ? 'cursor-default' : 'cursor-pointer hover:bg-accent/60'}`}
                                     >
-                                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center mr-5 border-2 text-sm font-black transition-all ${
-                                            isSelected ? 'bg-primary border-primary text-white rotate-3 shadow-lg shadow-blue-200' : 'bg-white border-slate-100 text-slate-400 group-hover:border-primary/20 group-hover:text-primary'
-                                        }`}>
+                                        <input
+                                            id={inputId}
+                                            type="radio"
+                                            name={`question-${question.id}`}
+                                            value={option}
+                                            checked={isSelected}
+                                            disabled={!!feedback}
+                                            onChange={() => setAnswer(option)}
+                                            className="sr-only"
+                                        />
+                                        <span
+                                            className={`flex size-7 shrink-0 items-center justify-center rounded border text-sm font-semibold ${
+                                                isSelected ? 'border-primary bg-primary text-primary-foreground' : 'text-muted-foreground'
+                                            }`}
+                                            aria-hidden="true"
+                                        >
                                             {String.fromCharCode(65 + idx)}
-                                        </div>
-                                        <span className={`text-md ${isSelected ? 'text-slate-900 font-bold' : 'text-slate-600 font-medium'}`}>{option}</span>
-                                    </div>
+                                        </span>
+                                        <span className={isSelected ? 'font-medium' : ''}>{option}</span>
+                                    </label>
                                 );
                             })}
                         </div>
                     ) : (
-                        <div className="relative">
+                        <div className="space-y-2">
+                            <Label htmlFor="session-answer">Your answer</Label>
                             <textarea
-                                className="w-full min-h-[180px] p-6 border-2 border-slate-100 rounded-[1.5rem] focus:ring-8 focus:ring-blue-50 focus:border-primary transition-all text-slate-800 outline-none resize-none font-medium placeholder:text-slate-300 shadow-inner bg-slate-50/30"
-                                placeholder="Explain your answer here for AI evaluation..."
+                                id="session-answer"
+                                className="min-h-44 w-full resize-y rounded border border-input bg-card p-4 outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60"
+                                placeholder="Explain it in your own words"
                                 value={answer}
                                 onChange={(e) => setAnswer(e.target.value)}
                                 disabled={!!feedback}
                             />
-                            <div className="absolute bottom-4 right-4 text-[10px] font-bold text-slate-300 uppercase tracking-widest flex items-center gap-1.5">
-                                <Info className="w-3 h-3" /> Minimum 20 characters
-                            </div>
+                            <p className="text-sm text-muted-foreground">At least 20 characters.</p>
                         </div>
                     )}
 
                     {feedback && (
-                        <div className={`p-8 rounded-[2rem] animate-in slide-in-from-top-4 duration-500 border-2 ${
-                            (feedback.is_correct || feedback.isCorrect || feedback.result === 'correct' || feedback.verdict === 'correct') 
-                            ? 'bg-lime-50/50 border-lime-200 shadow-xl shadow-lime-100/50' 
-                            : 'bg-red-50/50 border-red-200 shadow-xl shadow-red-100/50'
-                        }`}>
-                            <div className="flex items-start mb-6">
-                                <div className={`p-3 rounded-2xl mr-4 shadow-lg ${
-                                    (feedback.is_correct || feedback.isCorrect || feedback.result === 'correct' || feedback.verdict === 'correct') ? 'bg-lime-600 text-white' : 'bg-red-500 text-white'
-                                }`}>
-                                    {(feedback.is_correct || feedback.isCorrect || feedback.result === 'correct' || feedback.verdict === 'correct') ? (
-                                        <CheckCircle2 className="w-6 h-6" />
-                                    ) : (
-                                        <XCircle className="w-6 h-6" />
-                                    )}
-                                </div>
-                                <div className="flex-1">
-                                    <p className={`text-xl font-black ${(feedback.is_correct || feedback.isCorrect || feedback.result === 'correct' || feedback.verdict === 'correct') ? 'text-lime-800' : 'text-red-800'}`}>
-                                        {(feedback.is_correct || feedback.isCorrect || feedback.result === 'correct' || feedback.verdict === 'correct') ? 'Excellent!' : 'Not quite right'}
+                        <div className="margin-rule space-y-5 rounded border bg-background py-4 pr-4 pl-6 sm:py-6 sm:pr-6 sm:pl-8" role="status">
+                            <div className="space-y-1">
+                                <p className={`flex items-center gap-2 text-xl font-semibold ${isCorrect ? 'text-success' : 'text-destructive'}`}>
+                                    {isCorrect
+                                        ? <CheckCircle2 className="size-6" aria-hidden="true" />
+                                        : <XCircle className="size-6" aria-hidden="true" />}
+                                    {isCorrect ? 'Correct' : 'Incorrect'}
+                                </p>
+                                {feedback.similarity !== undefined && feedback.similarity !== null && (
+                                    <p className="text-sm text-muted-foreground tabular-nums">
+                                        {feedback.similarity}% similar to the reference answer
                                     </p>
-                                    {(feedback.similarity !== undefined && feedback.similarity !== null) && (
-                                        <div className="flex items-center gap-2 mt-1">
-                                            <div className="w-20 bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                                                <div className="bg-primary h-full rounded-full" style={{ width: `${feedback.similarity}%` }}></div>
-                                            </div>
-                                            <p className="text-[10px] text-slate-500 font-black uppercase tracking-wider">Similarity: {feedback.similarity}%</p>
-                                        </div>
-                                    )}
-                                </div>
+                                )}
                             </div>
-                            
+
                             {feedback.aiFeedback && (
-                                <div className="bg-white/60 p-5 rounded-2xl border border-white/40 mb-6">
-                                    <p className="text-sm text-slate-700 font-medium italic leading-relaxed">"{feedback.aiFeedback}"</p>
-                                </div>
+                                <p className="max-w-prose leading-relaxed">{feedback.aiFeedback}</p>
                             )}
-                            
+
                             {feedback.correct_answer && (
-                                <div className="pt-4 border-t border-slate-200/50">
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Official Reference Answer:</p>
-                                    <p className="text-sm text-slate-800 font-bold leading-relaxed">{feedback.correct_answer}</p>
+                                <div className="space-y-1 border-t pt-4">
+                                    <p className="text-sm font-semibold text-muted-foreground">Reference answer</p>
+                                    <p className="max-w-prose leading-relaxed">{feedback.correct_answer}</p>
                                 </div>
                             )}
 
-                            <div className="mt-8 flex flex-col gap-4">
-                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rate this question's difficulty:</span>
-                                <div className="flex gap-3">
-                                    {[1, 2, 3].map((lvl) => (
-                                        <button
+                            <div className="space-y-2 border-t pt-4">
+                                <p className="text-sm font-semibold text-muted-foreground">How hard was this one?</p>
+                                <div className="flex flex-wrap gap-2">
+                                    {COMPLEXITY_LEVELS.map((lvl) => (
+                                        <Button
                                             key={lvl}
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            className="min-h-11 sm:min-h-0"
                                             onClick={() => handleTagComplexity(lvl)}
-                                            className="flex-1 text-[10px] py-2.5 rounded-xl border-2 border-slate-200 hover:border-primary hover:bg-blue-50 transition-all uppercase font-black text-slate-500 hover:text-primary shadow-sm bg-white"
                                         >
                                             Level {lvl}
-                                        </button>
+                                        </Button>
                                     ))}
                                 </div>
                             </div>
                         </div>
                     )}
-                </CardContent>
+                </div>
 
-                <CardFooter className="bg-slate-50/50 border-t border-slate-100 p-8 flex flex-col gap-6">
-                    {error && <p className="text-red-600 text-xs font-black bg-red-100 px-4 py-3 rounded-xl border-2 border-red-200 text-center w-full">{error}</p>}
-                    
-                    <div className="flex w-full justify-between items-center gap-6">
-                        <Button 
-                            variant="outline" 
-                            className="flex-1 h-14 rounded-2xl text-slate-500 hover:bg-white border-2 border-slate-200 font-black uppercase tracking-widest text-[10px] shadow-sm transition-all active:scale-95"
+                <footer className="space-y-4 border-t p-4 sm:p-8">
+                    {error && (
+                        <p className="flex items-center gap-2 text-sm text-destructive" role="alert">
+                            <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                            {error}
+                        </p>
+                    )}
+                    {error && !question && (
+                        <Button variant="outline" onClick={handleGenerateMissing} disabled={generating || loading}>
+                            {generating && <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />}
+                            {generating ? 'Generating questions' : 'Generate questions'}
+                        </Button>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <Button
+                            variant="outline"
+                            size="lg"
                             onClick={() => fetchQuestion(sessionId!, Math.max(1, questionIndex - 1))}
                             disabled={questionIndex <= 1 || loading}
                         >
-                            <ChevronLeft className="w-4 h-4 mr-2" />
+                            <ChevronLeft aria-hidden="true" />
                             Previous
                         </Button>
 
                         {!feedback ? (
-                            <Button 
-                                className="flex-[2] h-14 rounded-2xl bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-widest text-[10px] shadow-xl shadow-blue-200 transition-all active:scale-95"
+                            <Button
+                                size="lg"
                                 onClick={handleSubmitAnswer}
                                 disabled={submitting || !answer || loading}
                             >
-                                {submitting ? 'Validating...' : 'Check Answer'}
+                                {submitting ? 'Checking' : 'Check answer'}
                             </Button>
                         ) : (
-                            <Button 
+                            <Button
+                                size="lg"
                                 variant="outline"
-                                className="flex-[2] h-14 rounded-2xl bg-white border-primary border-2 text-primary font-black uppercase tracking-widest text-[10px] shadow-lg shadow-blue-50 transition-all active:scale-95 hover:bg-blue-50"
                                 onClick={() => {
                                     setFeedback(null);
                                     setAnswer('');
                                 }}
                             >
-                                <RotateCcw className="w-4 h-4 mr-2" />
-                                Try Again
+                                <RotateCcw aria-hidden="true" />
+                                Try again
                             </Button>
                         )}
 
-                        <Button 
-                            variant="outline" 
-                            className="flex-1 h-14 rounded-2xl text-slate-500 hover:bg-white border-2 border-slate-200 font-black uppercase tracking-widest text-[10px] shadow-sm transition-all active:scale-95"
+                        <Button
+                            size="lg"
+                            variant={feedback ? 'default' : 'outline'}
                             onClick={() => fetchQuestion(sessionId!, questionIndex + 1)}
                             disabled={loading}
                         >
                             Next
-                            <ChevronRight className="w-4 h-4 ml-2" />
+                            <ChevronRight aria-hidden="true" />
                         </Button>
                     </div>
-                </CardFooter>
-            </Card>
+                </footer>
+            </section>
         </div>
     );
 }

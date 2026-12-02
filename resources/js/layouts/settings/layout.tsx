@@ -1,66 +1,48 @@
-import Heading from '@/components/heading';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
-import { type NavItem } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
 import { type PropsWithChildren } from 'react';
 
 const sidebarNavItems = [
-    {
-        title: 'Profile',
-        href: '/settings/profile',
-        icon: null,
-    },
-    {
-        title: 'Security',
-        href: '/settings/password',
-        icon: null,
-    },
-    {
-        title: 'Appearance',
-        href: '/settings/appearance',
-        icon: null,
-    },
+    { title: 'Profile', href: '/settings/profile' },
+    { title: 'Security', href: '/settings/password' },
+    { title: 'Appearance', href: '/settings/appearance' },
 ];
 
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { url } = usePage();
-    const currentPath = url;
+    const currentPath = url.split('?')[0];
 
     return (
-        <div className="px-8 py-10">
-            <header className="mb-10">
-                <h1 className="text-3xl font-black text-slate-800 tracking-tight">Account Settings</h1>
-                <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px] mt-1">Manage your profile, password and preferences</p>
+        <div className="mx-auto max-w-5xl space-y-8 px-4 py-6 sm:space-y-10 sm:p-8">
+            <header className="space-y-1">
+                <h1 className="text-2xl font-bold sm:text-3xl">Settings</h1>
+                <p className="text-muted-foreground">Manage your profile, password and preferences.</p>
             </header>
 
-            <div className="flex flex-col space-y-8 lg:flex-row lg:space-y-0 lg:space-x-16">
-                <aside className="w-full lg:w-56 flex-shrink-0">
-                    <nav className="flex flex-col gap-2">
-                        {sidebarNavItems.map((item, index) => (
-                            <Link 
-                                key={`${item.href}-${index}`}
-                                href={item.href} 
-                                
-                                className={cn(
-                                    "flex items-center px-4 py-3 text-xs font-black uppercase tracking-wider rounded-xl transition-all border-l-4",
-                                    currentPath === item.href 
-                                        ? "bg-blue-50 text-primary border-primary shadow-sm" 
-                                        : "text-slate-400 border-transparent hover:bg-slate-50 hover:text-slate-600"
-                                )}
-                            >
-                                {item.title}
-                            </Link>
-                        ))}
-                    </nav>
-                </aside>
+            <div className="flex flex-col gap-8 lg:flex-row lg:gap-16">
+                <nav aria-label="Settings" className="w-full shrink-0 lg:w-56">
+                    <ul className="flex gap-1 overflow-x-auto lg:flex-col">
+                        {sidebarNavItems.map((item) => {
+                            const active = currentPath === item.href;
+                            return (
+                                <li key={item.href}>
+                                    <Link
+                                        href={item.href}
+                                        aria-current={active ? 'page' : undefined}
+                                        className={cn(
+                                            'flex min-h-11 items-center rounded px-3 font-medium whitespace-nowrap transition-colors duration-150',
+                                            active ? 'margin-rule bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                                        )}
+                                    >
+                                        {item.title}
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </nav>
 
-                <Separator className="my-6 md:hidden" />
-
-                <div className="flex-1 max-w-2xl animate-in fade-in slide-in-from-right-4 duration-500">
-                    <section className="space-y-12">{children}</section>
-                </div>
+                <section className="max-w-2xl min-w-0 flex-1 space-y-12">{children}</section>
             </div>
         </div>
     );

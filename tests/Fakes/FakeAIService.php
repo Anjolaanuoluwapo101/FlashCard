@@ -27,7 +27,7 @@ class FakeAIService implements AIServiceInterface
         ];
     }
 
-    public function prompt(string $prompt): string
+    public function prompt(string $prompt, array $options = []): string
     {
         return json_encode(['is_correct' => true, 'feedback' => 'Fake feedback', 'score' => 1]);
     }

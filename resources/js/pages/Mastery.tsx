@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
-import { Link } from '@inertiajs/react';
+import { Link, Head } from '@inertiajs/react';
 import AppLayout from '@/layouts/app-layout';
-import { Head } from '@inertiajs/react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { TrendingUp, AlertTriangle, Target, Loader2, Activity, Flame } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
+import { AlertCircle, Target } from 'lucide-react';
+
+const STRONG_PERCENT = 70;
+const FAIR_PERCENT = 40;
+const MAX_X_AXIS_LABELS = 6;
+const SKELETON_ROW_COUNT = 4;
 
 interface ModuleProgress {
   module_id: number;
@@ -57,11 +60,12 @@ interface MasteryData {
   weak_areas: WeakArea[];
 }
 
-const HEAT_STYLES: Record<HeatmapRow['heat'], string> = {
-  critical: 'bg-red-100 border-red-300 text-red-800',
-  weak: 'bg-amber-100 border-amber-300 text-amber-800',
-  fair: 'bg-blue-50 border-blue-200 text-blue-800',
-  strong: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+// Heat is always shown as a word too, so these colours only reinforce it.
+const HEAT_BAR: Record<HeatmapRow['heat'], string> = {
+  critical: 'bg-destructive',
+  weak: 'bg-warning',
+  fair: 'bg-muted-foreground',
+  strong: 'bg-success',
 };
 
 const HEAT_LABELS: Record<HeatmapRow['heat'], string> = {
@@ -70,6 +74,38 @@ const HEAT_LABELS: Record<HeatmapRow['heat'], string> = {
   fair: 'Fair',
   strong: 'Strong',
 };
+
+const barColorFor = (percent: number): string =>
+  percent >= STRONG_PERCENT ? 'bg-success' : percent >= FAIR_PERCENT ? 'bg-warning' : 'bg-destructive';
+
+const pluralize = (count: number, singular: string, plural = `${singular}s`): string =>
+  `${count} ${count === 1 ? singular : plural}`;
+
+const BREADCRUMBS = [{ title: 'Mastery', href: '/mastery' }];
+
+function MasteryBar({ percent, className }: { percent: number; className: string }) {
+  return (
+    <div
+      className="h-2 w-full overflow-hidden rounded-full bg-muted"
+      role="progressbar"
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label="Mastery"
+    >
+      <div className={`h-full ${className}`} style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
+
+function SectionHeading({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="space-y-1 border-b pb-3">
+      <h2 className="text-xl font-semibold">{title}</h2>
+      {hint && <p className="text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
 
 export default function Mastery() {
   const [data, setData] = useState<MasteryData | null>(null);
@@ -97,10 +133,16 @@ export default function Mastery() {
 
   if (loading) {
     return (
-      <AppLayout breadcrumbs={[{ title: 'Mastery', href: '/mastery' }]}>
+      <AppLayout breadcrumbs={BREADCRUMBS}>
         <Head title="Mastery Progress" />
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        <div className="mx-auto max-w-5xl space-y-8 px-4 py-6 sm:p-8" aria-busy="true" aria-label="Loading mastery">
+          <Skeleton className="h-9 w-64" />
+          <Skeleton className="h-20 w-full" />
+          <div className="divide-y border-y">
+            {Array.from({ length: SKELETON_ROW_COUNT }, (_, i) => (
+              <Skeleton key={i} className="my-3 h-10 w-full" />
+            ))}
+          </div>
         </div>
       </AppLayout>
     );
@@ -108,11 +150,18 @@ export default function Mastery() {
 
   if (!data) {
     return (
-      <AppLayout breadcrumbs={[{ title: 'Mastery', href: '/mastery' }]}>
+      <AppLayout breadcrumbs={BREADCRUMBS}>
         <Head title="Mastery Progress" />
-        <div className="flex items-center justify-center h-64 text-red-600 font-bold">
-          Failed to load mastery data
-          <button type="button" onClick={loadMastery} className="ml-4 text-sm underline">Retry</button>
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:p-8">
+          <div className="flex items-center justify-between gap-4 rounded border border-destructive/50 bg-card p-4" role="alert">
+            <p className="flex items-center gap-2">
+              <AlertCircle className="size-5 shrink-0 text-destructive" aria-hidden="true" />
+              Couldn't load your mastery data.
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={loadMastery}>
+              Try again
+            </Button>
+          </div>
         </div>
       </AppLayout>
     );
@@ -121,159 +170,107 @@ export default function Mastery() {
   const { series, total_mastered, total_questions, overall_percent } = data.trend;
 
   return (
-    <AppLayout breadcrumbs={[{ title: 'Mastery', href: '/mastery' }]}>
+    <AppLayout breadcrumbs={BREADCRUMBS}>
       <Head title="Mastery Progress" />
-      <div className="max-w-7xl mx-auto p-8 space-y-10">
-        {/* Header */}
-        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="p-3 bg-primary rounded-xl shadow-lg">
-              <TrendingUp className="w-8 h-8 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-black text-slate-800 tracking-tight">Mastery Progress</h1>
-              <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">
-                Track improvement and find what to study next
-              </p>
-            </div>
+      <div className="mx-auto max-w-5xl space-y-10 px-4 py-6 sm:p-8">
+        <header className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold sm:text-3xl">Mastery</h1>
+            <p className="max-w-prose text-muted-foreground">
+              See how you're improving and what to study next.
+            </p>
           </div>
-          <div className="flex gap-3">
+          <Button asChild size="lg">
             <Link href="/study-buddy">
-              <Button className="bg-primary hover:bg-primary/90 text-white font-bold">
-                <Target className="w-4 h-4 mr-2" /> Drill Weak Areas
-              </Button>
+              <Target aria-hidden="true" /> Drill weak areas
             </Link>
-          </div>
+          </Button>
         </header>
 
-        {/* Overall summary */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-          <Card className="border-slate-200 shadow-sm">
-            <CardContent className="p-6 text-center">
-              <div className="text-4xl font-black text-primary">{overall_percent}%</div>
-              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Overall Mastery</p>
-            </CardContent>
-          </Card>
-          <Card className="border-slate-200 shadow-sm">
-            <CardContent className="p-6 text-center">
-              <div className="text-4xl font-black text-emerald-600">{total_mastered}</div>
-              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Questions Mastered</p>
-            </CardContent>
-          </Card>
-          <Card className="border-slate-200 shadow-sm">
-            <CardContent className="p-6 text-center">
-              <div className="text-4xl font-black text-slate-800">{total_questions}</div>
-              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Total Questions</p>
-            </CardContent>
-          </Card>
-          <Card className="border-slate-200 shadow-sm">
-            <CardContent className="p-6 text-center">
-              <div className="text-4xl font-black text-amber-600">{data.weak_areas.length}</div>
-              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Weak Modules</p>
-            </CardContent>
-          </Card>
-        </div>
+        {/* Overall summary: figures read as a row, not four cards */}
+        <dl className="grid grid-cols-2 gap-y-6 md:grid-cols-4">
+          <div className="margin-rule pl-4">
+            <dt className="text-sm text-muted-foreground">Overall mastery</dt>
+            <dd className="text-3xl font-semibold tabular-nums sm:text-4xl">{overall_percent}%</dd>
+          </div>
+          <div className="border-l pl-4">
+            <dt className="text-sm text-muted-foreground">Mastered</dt>
+            <dd className="text-3xl font-semibold tabular-nums sm:text-4xl">{total_mastered}</dd>
+          </div>
+          <div className="border-l pl-4">
+            <dt className="text-sm text-muted-foreground">Total questions</dt>
+            <dd className="text-3xl font-semibold tabular-nums sm:text-4xl">{total_questions}</dd>
+          </div>
+          <div className="border-l pl-4">
+            <dt className="text-sm text-muted-foreground">Modules needing work</dt>
+            <dd className="text-3xl font-semibold tabular-nums sm:text-4xl">{data.weak_areas.length}</dd>
+          </div>
+        </dl>
 
         {/* Mastery trend chart */}
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
-              <Activity className="w-5 h-5 text-primary" />
-              Mastery Trend (Last 30 Days)
-            </CardTitle>
-            <CardDescription>Cumulative questions mastered per day</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <section className="space-y-4">
+          <SectionHeading title="Trend, last 30 days" hint="Questions mastered so far, per day." />
+          {series.length === 0 ? (
+            <p className="text-muted-foreground">Answer a few questions and your trend will appear here.</p>
+          ) : (
             <TrendChart series={series} />
-          </CardContent>
-        </Card>
+          )}
+        </section>
 
         {/* Weak-area heatmap */}
-        <Card className="border-slate-200 shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
-              <Flame className="w-5 h-5 text-red-500" />
-              Weak-Area Heatmap
-            </CardTitle>
-            <CardDescription>Per-section breakdown — hottest rows need attention first</CardDescription>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="divide-y divide-slate-100">
-              {data.heatmap.length === 0 ? (
-                <div className="p-12 text-center">
-                  <AlertTriangle className="w-12 h-12 text-slate-200 mx-auto mb-4" />
-                  <p className="text-slate-400 font-medium italic">No chunks with questions yet.</p>
-                </div>
-              ) : (
-                data.heatmap.map(row => (
-                  <div key={`${row.chunk_id}`} className="p-4 flex items-center gap-4 hover:bg-slate-50 transition-colors">
-                    <div className={`w-12 h-12 rounded-xl border-2 flex items-center justify-center font-black text-xs ${HEAT_STYLES[row.heat]}`}>
-                      {row.mastery_percent}%
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-slate-700 truncate text-sm">
-                        {row.summary || `Section ${row.chunk_id}`}
-                      </p>
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">
-                        {row.module_name} • {row.total_questions} questions
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {row.struggling_questions > 0 && (
-                        <Badge className="bg-red-50 text-red-700 border-red-200 font-bold text-[10px] uppercase tracking-widest">
-                          {row.struggling_questions} struggling
-                        </Badge>
-                      )}
-                      <Badge className={`font-bold text-[10px] uppercase tracking-widest border ${HEAT_STYLES[row.heat]}`}>
-                        {HEAT_LABELS[row.heat]}
-                      </Badge>
-                    </div>
+        <section className="space-y-2">
+          <SectionHeading title="Sections by strength" hint="Weakest sections are listed first." />
+          {data.heatmap.length === 0 ? (
+            <p className="py-6 text-muted-foreground">No sections with questions yet.</p>
+          ) : (
+            <ul className="divide-y">
+              {data.heatmap.map(row => (
+                <li key={row.chunk_id} className="grid grid-cols-[3.5rem_1fr] items-center gap-x-4 gap-y-2 py-4 sm:grid-cols-[3.5rem_1fr_auto]">
+                  <p className="text-xl font-semibold tabular-nums">{row.mastery_percent}%</p>
+                  <div className="min-w-0 space-y-1">
+                    <p className="truncate font-medium">{row.summary || `Section ${row.chunk_id}`}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {row.module_name} · {pluralize(row.total_questions, 'question')}
+                      {row.struggling_questions > 0 && ` · ${row.struggling_questions} struggling`}
+                    </p>
                   </div>
-                ))
-              )}
-            </div>
-          </CardContent>
-        </Card>
+                  <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
+                    <span className={`size-2 rounded-full ${HEAT_BAR[row.heat]}`} aria-hidden="true" />
+                    <span className={`text-sm font-medium ${row.heat === 'critical' ? 'text-destructive' : ''}`}>
+                      {HEAT_LABELS[row.heat]}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
         {/* Module breakdown */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {data.modules.map(mod => (
-            <Card key={mod.module_id} className="border-slate-200 shadow-sm">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base font-bold text-slate-800">{mod.module_name}</CardTitle>
-                <CardDescription className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                  {mod.file_count} file(s)
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center justify-between text-xs font-bold mb-1">
-                  <span className="text-slate-500">Mastery</span>
-                  <span className="text-slate-800">{mod.mastery_percent}%</span>
-                </div>
-                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden mb-4">
-                  <div
-                    className={`h-full transition-all duration-500 ${mod.mastery_percent >= 70 ? 'bg-emerald-500' : mod.mastery_percent >= 40 ? 'bg-amber-500' : 'bg-red-500'}`}
-                    style={{ width: `${mod.mastery_percent}%` }}
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="bg-slate-50 rounded-lg p-2">
-                    <p className="text-sm font-bold text-slate-800">{mod.total_questions}</p>
-                    <p className="text-[9px] font-bold text-slate-500 uppercase">Total</p>
+        <section className="space-y-2">
+          <SectionHeading title="By module" />
+          {data.modules.length === 0 ? (
+            <p className="py-6 text-muted-foreground">No modules yet.</p>
+          ) : (
+            <ul className="divide-y">
+              {data.modules.map(mod => (
+                <li key={mod.module_id} className="space-y-3 py-5">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <div>
+                      <p className="font-semibold">{mod.module_name}</p>
+                      <p className="text-sm text-muted-foreground">{pluralize(mod.file_count, 'file')}</p>
+                    </div>
+                    <p className="text-2xl font-semibold tabular-nums">{mod.mastery_percent}%</p>
                   </div>
-                  <div className="bg-emerald-50 rounded-lg p-2">
-                    <p className="text-sm font-bold text-emerald-700">{mod.mastered_questions}</p>
-                    <p className="text-[9px] font-bold text-emerald-600 uppercase">Mastered</p>
-                  </div>
-                  <div className="bg-amber-50 rounded-lg p-2">
-                    <p className="text-sm font-bold text-amber-700">{mod.struggling_questions}</p>
-                    <p className="text-[9px] font-bold text-amber-600 uppercase">Struggling</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+                  <MasteryBar percent={mod.mastery_percent} className={barColorFor(mod.mastery_percent)} />
+                  <p className="text-sm text-muted-foreground tabular-nums">
+                    {mod.mastered_questions} mastered · {mod.struggling_questions} struggling · {mod.total_questions} total
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
     </AppLayout>
   );
@@ -298,38 +295,40 @@ function TrendChart({ series }: { series: TrendPoint[] }) {
   });
 
   const path = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-  const areaPath = points.length
-    ? `${path} L ${points[points.length - 1].x.toFixed(1)} ${(padding.top + innerH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padding.top + innerH).toFixed(1)} Z`
-    : '';
 
   // Show at most ~6 x-axis labels so they stay legible
-  const labelEvery = Math.max(1, Math.ceil(series.length / 6));
+  const labelEvery = Math.max(1, Math.ceil(series.length / MAX_X_AXIS_LABELS));
+  const first = values[0] ?? 0;
+  const last = values[values.length - 1] ?? 0;
 
   return (
     <div className="w-full overflow-x-auto">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" role="img" aria-label="Mastery trend chart">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="h-auto w-full min-w-[32rem]"
+        role="img"
+        aria-label={`Questions mastered rose from ${first} to ${last} over ${series.length} days`}
+      >
         {/* horizontal gridlines */}
         {[0, 0.25, 0.5, 0.75, 1].map(ratio => {
           const y = padding.top + innerH - ratio * innerH;
           const value = Math.round(maxValue * ratio);
           return (
             <g key={ratio}>
-              <line x1={padding.left} y1={y} x2={width - padding.right} y2={y} className="stroke-slate-100" strokeWidth={1} />
-              <text x={padding.left - 8} y={y + 4} textAnchor="end" className="fill-slate-400 text-[10px] font-bold">
+              <line x1={padding.left} y1={y} x2={width - padding.right} y2={y} className="stroke-border" strokeWidth={1} />
+              <text x={padding.left - 8} y={y + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">
                 {value}
               </text>
             </g>
           );
         })}
 
-        {/* mastery area + line */}
-        {areaPath && <path d={areaPath} className="fill-primary/10" />}
-        {path && <path d={path} className="stroke-primary" strokeWidth={2.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
+        {path && <path d={path} className="stroke-primary" strokeWidth={2} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
 
-        {/* data points */}
-        {points.map((p, i) => (
-          <circle key={i} cx={p.x} cy={p.y} r={3} className="fill-primary" />
-        ))}
+        {/* Only the latest point is marked: it is the number that matters */}
+        {points.length > 0 && (
+          <circle cx={points[points.length - 1].x} cy={points[points.length - 1].y} r={4} className="fill-primary" />
+        )}
 
         {/* x axis labels */}
         {series.map((point, i) =>
@@ -339,7 +338,7 @@ function TrendChart({ series }: { series: TrendPoint[] }) {
               x={points[i].x}
               y={height - 8}
               textAnchor="middle"
-              className="fill-slate-400 text-[9px] font-bold"
+              className="fill-muted-foreground text-[11px]"
             >
               {point.date.slice(5)}
             </text>

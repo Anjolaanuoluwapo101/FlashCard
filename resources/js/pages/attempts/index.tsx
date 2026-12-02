@@ -1,9 +1,7 @@
+import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/app-layout';
 import { Head, Link } from '@inertiajs/react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { History, Eye, Calendar, Award, ChevronRight, Folder } from 'lucide-react';
+import { ChevronRight, History } from 'lucide-react';
 
 interface Quiz {
     id: number;
@@ -45,203 +43,148 @@ interface Props {
     moduleProgress: ModuleProgress[];
 }
 
+const STATUS_STYLES: Record<string, string> = {
+    completed: 'bg-success/10 text-success',
+    failed: 'bg-destructive/10 text-destructive',
+};
+const DEFAULT_STATUS_STYLE = 'bg-warning/20 text-foreground';
+
+const STATUS_LABELS: Record<string, string> = {
+    completed: 'Graded',
+    failed: 'Grading failed',
+    needs_review: 'Needs review',
+    pending: 'Waiting to be graded',
+    in_progress: 'Grading',
+};
+
 // Laravel sends pagination labels as HTML entities; map the known ones instead of injecting markup.
-const paginationLabel = (label: string): string =>
-    label.replace(/&laquo;/g, '«').replace(/&raquo;/g, '»').replace(/<[^>]*>/g, '');
+const paginationLabel = (label: string): string => label.replace(/&laquo;/g, '«').replace(/&raquo;/g, '»').replace(/<[^>]*>/g, '');
+
+const formatSubmitted = (value: string): string =>
+    new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
 export default function Index({ initialAttempts, moduleProgress }: Props) {
     return (
         <AppLayout breadcrumbs={[{ title: 'Quiz History', href: '/quiz/attempts' }]}>
             <Head title="My Quiz Attempts" />
-            
-            <div className="max-w-6xl mx-auto p-8 space-y-10 animate-in fade-in duration-500">
-                <header className="flex items-center gap-4">
-                    <div className="p-3 bg-slate-800 rounded-xl shadow-lg">
-                        <History className="w-8 h-8 text-white" />
-                    </div>
-                    <div>
-                        <h1 className="text-3xl font-black text-slate-800 tracking-tight">Quiz History</h1>
-                        <p className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">Review your past performance and feedback</p>
-                    </div>
+
+            <div className="mx-auto w-full max-w-5xl space-y-10 px-4 py-6 sm:px-6 sm:py-8">
+                <header>
+                    <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Quiz history</h1>
+                    <p className="mt-1 text-muted-foreground">Review your past attempts and the feedback you got.</p>
                 </header>
 
-                {/* Module Mastery Cards */}
                 {moduleProgress.length > 0 && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                        {moduleProgress.map((mod) => (
-                            <Card key={mod.module_id} className="border-slate-200 shadow-sm overflow-hidden rounded-2xl">
-                                <CardHeader className="bg-slate-50/50 border-b border-slate-100 p-6">
-                                    <CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                                        <Folder className="w-5 h-5 text-primary" />
-                                        {mod.module_name}
-                                    </CardTitle>
-                                    <CardDescription className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-                                        {mod.file_count > 0 ? `${mod.file_count} file(s)` : 'No files'}
-                                    </CardDescription>
-                                </CardHeader>
-                                <CardContent className="p-6">
-                                    <div className="space-y-4">
-                                        {/* Mastery Progress Bar */}
-                                        <div className="flex items-center justify-between text-xs font-bold mb-1">
-                                            <span className="text-slate-500">Mastery</span>
-                                            <span className="text-slate-800">{mod.mastery_percent}%</span>
+                    <section aria-labelledby="modules-heading" className="space-y-4">
+                        <h2 id="modules-heading" className="font-display text-xl font-semibold">
+                            Where you stand in each module
+                        </h2>
+                        <ul className="grid gap-4 md:grid-cols-2">
+                            {moduleProgress.map((mod) => (
+                                <li key={mod.module_id} className="rounded-lg border bg-card p-4 sm:p-5">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <h3 className="truncate font-semibold">{mod.module_name}</h3>
+                                            <p className="text-sm text-muted-foreground">
+                                                {mod.file_count === 1 ? '1 file' : `${mod.file_count} files`}
+                                            </p>
                                         </div>
-                                        <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
-                                            <div
-                                                className="h-full bg-primary transition-all duration-500"
-                                                style={{ width: `${mod.mastery_percent}%` }}
-                                            ></div>
-                                        </div>
-                                        
-                                        {/* Stats */}
-                                        <div className="grid grid-cols-3 gap-3">
-                                            <div className="bg-blue-50 p-3 rounded-xl text-center">
-                                                <p className="text-[10px] font-bold text-slate-500 uppercase">Total Questions</p>
-                                                <p className="text-sm font-bold text-slate-800">{mod.total_questions}</p>
-                                            </div>
-                                            <div className="bg-emerald-50 p-3 rounded-xl text-center">
-                                                <p className="text-[10px] font-bold text-emerald-600 uppercase">Mastered</p>
-                                                <p className="text-sm font-bold text-emerald-800">{mod.mastered_questions}</p>
-                                            </div>
-                                            <div className="bg-amber-50 p-3 rounded-xl text-center">
-                                                <p className="text-[10px] font-bold text-amber-600 uppercase">Struggling</p>
-                                                <p className="text-sm font-bold text-amber-800">{mod.struggling_questions}</p>
-                                            </div>
-                                        </div>
+                                        <span className="shrink-0 font-display text-2xl font-bold tabular-nums">{mod.mastery_percent}%</span>
                                     </div>
-                                </CardContent>
-                                <CardFooter className="bg-transparent p-6 border-t border-slate-100 flex justify-end">
-                                    <Button
-                                        asChild
-                                        variant="outline"
-                                        size="sm"
-                                        className="text-[10px] font-bold text-slate-600 hover:text-primary border-slate-200 hover:bg-slate-50"
+                                    <div
+                                        className="mt-3 h-2 w-full overflow-hidden rounded-full bg-secondary"
+                                        role="progressbar"
+                                        aria-label={`${mod.module_name} mastery`}
+                                        aria-valuenow={mod.mastery_percent}
+                                        aria-valuemin={0}
+                                        aria-valuemax={100}
                                     >
-                                        <Link href={`/study-buddy`}>
-                                            <Eye className="w-3 h-3 mr-1.5" />
-                                            Study Weak Areas
-                                        </Link>
+                                        <div className="h-full bg-primary" style={{ width: `${mod.mastery_percent}%` }} />
+                                    </div>
+                                    <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                                        <div className="flex gap-1.5">
+                                            <dt className="text-muted-foreground">Questions</dt>
+                                            <dd className="font-medium tabular-nums">{mod.total_questions}</dd>
+                                        </div>
+                                        <div className="flex gap-1.5">
+                                            <dt className="text-muted-foreground">Mastered</dt>
+                                            <dd className="font-medium text-success tabular-nums">{mod.mastered_questions}</dd>
+                                        </div>
+                                        <div className="flex gap-1.5">
+                                            <dt className="text-muted-foreground">Struggling</dt>
+                                            <dd className="font-medium tabular-nums">{mod.struggling_questions}</dd>
+                                        </div>
+                                    </dl>
+                                    <Button asChild variant="outline" className="mt-4 min-h-11 w-full sm:w-auto">
+                                        <Link href="/study-buddy">Practise weak questions</Link>
                                     </Button>
-                                </CardFooter>
-                            </Card>
-                        ))}
-                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
                 )}
 
-                {/* Recent Attempts Table */}
-                <Card className="border-slate-200 shadow-sm overflow-hidden rounded-2xl">
-                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
-                        <CardTitle className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                            <History className="w-5 h-5 text-slate-400" />
-                            Recent Attempts
-                        </CardTitle>
-                        {initialAttempts.data.length > 0 && (
-                            <Button asChild variant="outline" size="sm" className="text-[10px] font-bold text-slate-600 hover:bg-slate-50 text-xs px-3 py-1.5">
-                                <Link href="/quiz/attempts">
-                                    View All
-                                </Link>
+                <section aria-labelledby="attempts-heading" className="space-y-4">
+                    <h2 id="attempts-heading" className="font-display text-xl font-semibold">
+                        Recent attempts
+                    </h2>
+
+                    {initialAttempts.data.length > 0 ? (
+                        <ul className="divide-y rounded-lg border bg-card">
+                            {initialAttempts.data.map((attempt) => (
+                                <li key={attempt.id}>
+                                    <Link
+                                        href={`/quiz/attempts/${attempt.id}`}
+                                        className="flex items-center gap-3 p-4 hover:bg-secondary/60 focus-visible:bg-secondary/60 focus-visible:outline-none sm:gap-4 sm:p-5"
+                                    >
+                                        <div className="min-w-0 flex-1">
+                                            <p className="truncate font-medium">{attempt.quiz?.title || 'Deleted quiz'}</p>
+                                            <p className="text-sm text-muted-foreground">{formatSubmitted(attempt.submitted_at)}</p>
+                                            <p className="mt-1 text-sm text-muted-foreground">
+                                                Objective {attempt.objective_score} · Theory {attempt.theory_score}
+                                            </p>
+                                        </div>
+                                        <div className="flex shrink-0 flex-col items-end gap-1.5">
+                                            <span className="font-display text-xl font-bold tabular-nums">{attempt.total_score}</span>
+                                            <span
+                                                className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[attempt.grading_status] ?? DEFAULT_STATUS_STYLE}`}
+                                            >
+                                                {STATUS_LABELS[attempt.grading_status] ?? attempt.grading_status}
+                                            </span>
+                                        </div>
+                                        <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <div className="rounded-lg border border-dashed p-8 text-center sm:p-12">
+                            <History className="mx-auto size-10 text-muted-foreground" aria-hidden="true" />
+                            <p className="mt-3 font-medium">No attempts yet</p>
+                            <p className="mt-1 text-muted-foreground">Take a quiz and your results will show up here.</p>
+                            <Button asChild className="mt-5 min-h-11">
+                                <Link href="/file/show">Create your first quiz</Link>
                             </Button>
-                        )}
-                    </CardHeader>
-                    <CardContent className="p-0">
-                        <div className="overflow-x-auto">
-                            <table className="min-w-full divide-y divide-slate-200">
-                                <thead className="bg-slate-50/50">
-                                    <tr>
-                                        <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Quiz Information</th>
-                                        <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Submitted At</th>
-                                        <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Performance</th>
-                                        <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Status</th>
-                                        <th className="px-8 py-5 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="bg-white divide-y divide-slate-100">
-                                    {initialAttempts.data.length > 0 ? (
-                                        initialAttempts.data.map((attempt) => (
-                                            <tr key={attempt.id} className="hover:bg-slate-50/50 transition-colors group">
-                                                <td className="px-8 py-6 whitespace-nowrap">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center">
-                                                            <Award className="w-5 h-5 text-primary" />
-                                                        </div>
-                                                        <div>
-                                                            <div className="text-sm font-black text-slate-700 group-hover:text-primary transition-colors">{attempt.quiz?.title || 'Unknown Quiz'}</div>
-                                                            <div className="text-[10px] text-slate-400 font-bold uppercase">ID: {attempt.id}</div>
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                                <td className="px-8 py-6 whitespace-nowrap">
-                                                    <div className="flex items-center gap-2 text-sm text-slate-600 font-medium">
-                                                        <Calendar className="w-4 h-4 text-slate-300" />
-                                                        {new Date(attempt.submitted_at).toLocaleDateString()}
-                                                    </div>
-                                                    <div className="text-[10px] text-slate-400 font-bold ml-6">
-                                                        {new Date(attempt.submitted_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                                    </div>
-                                                </td>
-                                                <td className="px-8 py-6 whitespace-nowrap">
-                                                    <div className="text-lg font-black text-slate-800">
-                                                        {attempt.total_score}
-                                                    </div>
-                                                    <div className="text-[9px] font-black text-slate-400 uppercase tracking-wider">
-                                                        Obj: {attempt.objective_score} | Theory: {attempt.theory_score}
-                                                    </div>
-                                                </td>
-                                                <td className="px-8 py-6 whitespace-nowrap">
-                                                    <Badge className={`font-black text-[9px] tracking-widest px-3 py-1 rounded-full uppercase ${
-                                                        attempt.grading_status === 'completed' ? 'bg-lime-50 text-lime-700 border-lime-200' : 
-                                                        attempt.grading_status === 'failed' ? 'bg-red-50 text-red-700 border-red-200' : 
-                                                        'bg-amber-50 text-amber-700 border-amber-200'
-                                                    }`} variant="outline">
-                                                        {attempt.grading_status}
-                                                    </Badge>
-                                                </td>
-                                                <td className="px-8 py-6 whitespace-nowrap text-right">
-                                                    <Link href={`/quiz/attempts/${attempt.id}`}>
-                                                        <Button variant="outline" size="sm" className="h-9 px-4 rounded-xl border-slate-200 font-bold text-xs text-slate-600 hover:bg-primary hover:text-white hover:border-primary transition-all">
-                                                            Review <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                                                        </Button>
-                                                    </Link>
-                                                </td>
-                                            </tr>
-                                        ))
-                                    ) : (
-                                        <tr>
-                                            <td colSpan={5} className="px-8 py-20 text-center">
-                                                <History className="w-12 h-12 text-slate-200 mx-auto mb-4" />
-                                                <p className="text-slate-400 font-medium italic">You haven't attempted any quizzes yet.</p>
-                                                <Button variant="outline" size="sm" className="mt-4 text-[10px] font-bold text-slate-600 hover:text-primary border-slate-200 hover:bg-slate-50">
-                                                    <Link href="/file/show">
-                                                        <ChevronRight className="w-3.5 h-3.5 mr-1" /> Create Your First Quiz
-                                                    </Link>
-                                                </Button>
-                                            </td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
                         </div>
-                    </CardContent>
-                </Card>
+                    )}
 
-                {/* Pagination */}
-                {initialAttempts.data.length > 0 && (
-                    <div className="flex justify-center items-center gap-2 pt-4">
-                        {initialAttempts.links.map((link, i) => (
-                            <Link
-                                key={i}
-                                href={link.url || '#'}
-                                className={`min-w-[40px] h-10 flex items-center justify-center rounded-xl border-2 font-black text-xs transition-all ${
-                                    link.active 
-                                    ? 'bg-primary border-primary text-white shadow-lg shadow-blue-100' 
-                                    : 'bg-white border-slate-100 text-slate-400 hover:border-primary hover:text-primary'
-                                } ${!link.url && 'opacity-30 cursor-not-allowed pointer-events-none'}`}
-                            >
-                                {paginationLabel(link.label)}
-                            </Link>
-                        ))}
-                    </div>
-                )}
+                    {initialAttempts.data.length > 0 && initialAttempts.links.length > 3 && (
+                        <nav aria-label="Pagination" className="flex flex-wrap justify-center gap-2 pt-2">
+                            {initialAttempts.links.map((link, i) => (
+                                <Link
+                                    key={i}
+                                    href={link.url || '#'}
+                                    aria-current={link.active ? 'page' : undefined}
+                                    className={`flex h-11 min-w-11 items-center justify-center rounded-md border px-3 text-sm font-medium ${
+                                        link.active ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-secondary'
+                                    } ${!link.url ? 'pointer-events-none opacity-40' : ''}`}
+                                >
+                                    {paginationLabel(link.label)}
+                                </Link>
+                            ))}
+                        </nav>
+                    )}
+                </section>
             </div>
         </AppLayout>
     );
