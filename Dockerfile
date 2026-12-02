@@ -1,7 +1,13 @@
 # syntax=docker/dockerfile:1
 
-# --- PHP dependencies (production only) ---
-FROM composer:2 AS vendor
+# --- Shared base: PHP 8.3 with every extension composer.lock and the app need ---
+FROM php:8.3-fpm-alpine AS base
+ADD https://github.com/mlocati/docker-php-extension-installer/releases/download/2.7.12/install-php-extensions /usr/local/bin/
+RUN chmod +x /usr/local/bin/install-php-extensions     && install-php-extensions pdo_pgsql gd zip intl bcmath opcache pcntl ffi     && apk add --no-cache nginx supervisor gettext unzip git
+
+# --- PHP dependencies (production only); same PHP as runtime so the lock file resolves ---
+FROM base AS vendor
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
@@ -17,12 +23,7 @@ COPY --from=vendor /app /app
 RUN npm run build
 
 # --- Runtime: nginx + php-fpm under supervisord ---
-FROM php:8.3-fpm-alpine AS runtime
-ADD https://github.com/mlocati/docker-php-extension-installer/releases/download/2.7.12/install-php-extensions /usr/local/bin/
-RUN chmod +x /usr/local/bin/install-php-extensions \
-    && install-php-extensions pdo_pgsql gd zip intl bcmath opcache pcntl \
-    && apk add --no-cache nginx supervisor gettext
-
+FROM base AS runtime
 WORKDIR /var/www/html
 COPY --from=vendor /app /var/www/html
 COPY --from=assets /app/public/build /var/www/html/public/build
